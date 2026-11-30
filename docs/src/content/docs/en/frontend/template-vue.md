@@ -20,6 +20,7 @@ The `template-vue` template is an enterprise-grade SaaS dashboard starter kit bu
 | **State Management** | Pinia 3 | Composable setup stores (`defineStore`), zero mutation boilerplate (`3.0+`) |
 | **Client Routing** | Vue Router 5 | Nested layouts, dynamic imports, navigation guards (`5.1+`) |
 | **HTTP Client** | Axios 1.21+ | Auto-refresh token on 401, concurrent request queue, global toast |
+| **Form & Validation** | Zod 4 + `useForm` | Schema-driven validation (`4.6+`), dirty/blur UX, 5-backend error bridge |
 | **Development Port** | `5173` | Default URL: [http://localhost:5173](http://localhost:5173) |
 
 ---
@@ -568,40 +569,166 @@ const { status, isConnected, data } = useSSE<NotificationPayload>('http://localh
 
 ## 📝 Form Validation (`Zod v4` + `useForm`)
 
-The Vue template pairs **Zod v4** with the `useForm` composable (`@/composables/useForm`) and accessible controls (`FormField`, `PasswordInput`, `FormAlertBanner` from `@/components`). Complete examples are implemented in `LoginPage`, `RegisterPage` (`/auth/register`), and `CreateUserDialog` (`UsersPage`).
+The Vue template pairs **Zod v4** with the reactive `useForm` composable (`@/composables/useForm`), shared validation utilities (`@/utils/validation`), and WCAG-accessible UI primitives (`FormField`, `PasswordInput`, `FormAlertBanner` from `@/components`). Complete examples live in `LoginPage`, `RegisterPage` (`/auth/register`), and `CreateUserDialog` (`UsersPage`).
+
+```mermaid
+flowchart TD
+    Edit["User types (v-model)"] --> HandleIn["handleInput()\n(Marks dirty + clears submitError)"]
+    HandleIn --> Blur{"User blurs field?"}
+    Blur -->|Yes, if dirty| ValField["Validate field via Zod v4\n& mark touched"]
+    ValField -->|Invalid| ShowErr["Render error + aria-invalid\n(Clears live on valid keystroke)"]
+    Edit --> Submit["User clicks Submit (novalidate)"]
+    Submit --> ValAll{"Full Schema Validation"}
+    ValAll -->|Fails| FocusFirst["Expose all errors\n& focusFirstInvalidField()"]
+    ValAll -->|Passes| RunSubmit["Execute onSubmit(validatedData)\n(isSubmitting = true)"]
+    RunSubmit -->|API 4xx / 422 / 409| Bridge["extractApiError()\n(Normalize Express/FastAPI/Go/Java/Rust)"]
+    Bridge --> MapErr["Populate reactive errors + submitError\n(FormAlertBanner)"]
+```
+
+### 1. `Zod v4` Schemas & Reusable Rules (`src/utils/validation.ts`)
+
+Rather than duplicating regex rules across components, `@/utils/validation` provides a centralized `rules` builder using non-deprecated Zod v4 top-level validators (`z.email()`, `z.url()`) plus password checklist helpers:
+
+- **`rules.requiredString(label, { min, max })`**: Required string with automatic `.trim()`.
+- **`rules.email(label)`**: Non-empty email validation pipeline.
+- **`rules.strongPassword(label, { min, max })`**: Enforces 8–72 chars, uppercase, lowercase, number, and special character (`[!@#$%^&*(),.?":{}|<>]`).
+- **`rules.url(label)`**: Full URL validation including protocol.
+- **`getPasswordChecklist(password)`**: Evaluates all 5 password criteria live to drive interactive checklists (`RegisterPage`).
+
+```typescript title="src/modules/auth/schemas/authSchema.ts"
+import { z } from 'zod';
+import { rules } from '@/utils/validation';
+
+export const loginSchema = z.object({
+  email: rules.email('Email'),
+  password: z.string().min(1, 'Password is required'),
+  rememberMe: z.boolean(),
+});
+
+export type LoginFormValues = z.output<typeof loginSchema>;
+
+export const registerSchema = z
+  .object({
+    name: rules.requiredString('Full name', { min: 2, max: 100 }),
+    email: rules.email('Email'),
+    password: rules.strongPassword('Password'),
+    confirmPassword: z.string().min(1, 'Please confirm your password'),
+    acceptTerms: z.boolean().refine((checked) => checked, {
+      message: 'You must accept the terms and privacy policy',
+    }),
+  })
+  .refine((data) => data.password === data.confirmPassword, {
+    path: ['confirmPassword'],
+    message: 'Passwords do not match',
+  });
+```
+
+### 2. `useForm` Composable: Reactivity & Modern UX Timing
+
+The `useForm` composable (`src/composables/useForm.ts`) leverages Vue 3 `reactive()` and `ref()` primitives with zero external form library dependencies (*Zero-Bloat* per Monorepo Rule E):
+
+| Property / Method | Type & Purpose |
+|---|---|
+| `values` / `errors` / `touched` | Reactive `values`, `errors` object, and `ComputedRef` `touched` map |
+| `isDirty` / `isSubmitting` / `submitCount` | `ComputedRef<boolean>` `isDirty`, `Ref<boolean>` `isSubmitting`, and submit attempt count |
+| `submitError` / `setSubmitError` | `Ref<string \| null>` for form-level server errors (e.g. `INVALID_CREDENTIALS`) |
+| `handleInput(field)` / `setValue(field, val)` | Marks field `dirty`, clears `submitError`, and re-validates live if errors are shown |
+| `handleBlur(field)` | Triggers validation **only if field is already `dirty` or form was submitted** (*Dirty + Blur then Input* UX) |
+| `setFieldError` / `setErrors` / `validateForm` | Manual error control and explicit full validation with `focusFirstInvalidField` |
+| `handleSubmit(event)` | Validates full schema -> focuses first invalid control on failure, or runs `onSubmit` on pass |
+| `reset(nextValues?)` | Resets `values`, `dirty`, `touched`, and `errors` back to initial values (ideal for closing dialogs) |
+
+> **Modern UX Timing (*Dirty + Blur then Input*)**: Users are never distracted by premature errors merely from focusing and leaving an empty control. After editing and blurring—or submitting—errors surface cleanly and disappear as soon as corrected.
+
+### 3. Accessible Form Controls (`@/components/form`) & ARIA Helpers
+
+Three WCAG 2.1 AA compliant form primitives live under `src/components/form/`:
+
+- **`FormField`**: Renders `<label :for="id">`, required asterisk (`aria-hidden="true"`), optional hint (`#${id}-hint`), and error message (`#${id}-error`) with an icon (`pi pi-exclamation-circle`) and `<span class="sr-only">Error: </span>`.
+- **`PasswordInput`**: Wraps PrimeVue `InputText` with a keyboard-accessible show/hide toggle (`aria-pressed`, `aria-label="Show password"` / `"Hide password"`, `type="button"`), `autocomplete`, and `enterkeyhint`.
+- **`FormAlertBanner`**: Form-level warning banner (`role="alert"`, `aria-live="polite"`) displaying `submitError`.
+- **`buildAriaDescribedBy(fieldId, { hasHint, hasError })`**: Links `${id}-error` into `aria-describedby` **only** while an error is actively shown.
+
+### 4. Unified 5-Backend Error Bridge (`extractApiError`)
+
+When `onSubmit` rejects with an `AxiosError` (HTTP 400, 422 `VALIDATION_ERROR`, or 409 `CONFLICT`), `useForm` automatically runs `extractApiError(error)` to normalize validation payloads across all 5 monorepo backends:
+
+| Backend Template | Server Error Payload Shape | Automatic Frontend Mapping |
+|---|---|---|
+| **Express (`Zod`)** | `data.errors` array or conflict `{ field }` | Mapped onto `errors[field]` |
+| **FastAPI (`Pydantic`)** | Pydantic validation list inside `data` | Mapped onto `errors[field]` |
+| **Go (`validator/v10`)** | PascalCase struct list (`Email`, `Password`) | Normalized to camelCase (`email`, `password`) in `errors` |
+| **Java (`Spring Boot`)** | `{ field: message }` map inside `data` | Mapped directly onto `errors[field]` |
+| **Rust (`Axum`)** | Issue list or `errors` map | Mapped onto `errors[field]` |
+
+Non-field errors (e.g. `401 Unauthorized` / `INVALID_CREDENTIALS`) automatically populate `submitError.value` for `FormAlertBanner`.
+
+### 5. Complete Implementation Example (`LoginPage.vue`)
 
 ```vue title="src/modules/auth/pages/LoginPage.vue"
 <script setup lang="ts">
+import Button from 'primevue/button';
 import InputText from 'primevue/inputtext';
-import { FormAlertBanner, FormField } from '@/components';
-import { useForm } from '@/composables';
+import { FormAlertBanner, FormField, PasswordInput } from '@/components';
+import { useForm, useIdempotencyKey } from '@/composables';
 import { buildAriaDescribedBy } from '@/utils';
+import { authApi } from '../api/authApi';
+import type { LoginFormValues } from '../schemas/authSchema';
 import { loginSchema } from '../schemas/authSchema';
 
-const { values, errors, submitError, handleInput, handleBlur, handleSubmit } = useForm({
-  schema: loginSchema,
-  initialValues: { email: '', password: '', rememberMe: false },
-  onSubmit: async (payload) => {
-    await authApi.login(payload);
-  },
-});
+const { key: idempotencyKey, refreshKey } = useIdempotencyKey('auth-login');
+
+const { values, errors, isSubmitting, submitError, handleInput, handleBlur, handleSubmit } =
+  useForm<LoginFormValues, typeof loginSchema>({
+    schema: loginSchema,
+    initialValues: { email: '', password: '', rememberMe: false },
+    onSubmit: async (payload) => {
+      await authApi.login(payload, { idempotencyKey: idempotencyKey.value });
+      refreshKey();
+    },
+  });
 </script>
 
 <template>
   <form novalidate class="space-y-5" @submit.prevent="handleSubmit($event)">
     <FormAlertBanner :message="submitError" />
+
     <FormField id="login-email" label="Email" :error="errors.email" required>
       <InputText
         id="login-email"
         v-model="values.email"
         name="email"
+        type="email"
+        autocomplete="username"
         :invalid="Boolean(errors.email)"
         :aria-invalid="errors.email ? 'true' : 'false'"
         :aria-describedby="buildAriaDescribedBy('login-email', { hasError: Boolean(errors.email) })"
+        class="w-full"
         @update:model-value="handleInput('email')"
         @blur="handleBlur('email')"
       />
     </FormField>
+
+    <FormField id="login-password" label="Password" :error="errors.password" required>
+      <PasswordInput
+        id="login-password"
+        v-model="values.password"
+        name="password"
+        :invalid="Boolean(errors.password)"
+        :aria-described-by="buildAriaDescribedBy('login-password', { hasError: Boolean(errors.password) })"
+        required
+        @update:model-value="handleInput('password')"
+        @blur="handleBlur('password')"
+      />
+    </FormField>
+
+    <Button
+      type="submit"
+      :label="isSubmitting ? 'Signing in...' : 'Sign in'"
+      :loading="isSubmitting"
+      :disabled="isSubmitting"
+      class="w-full"
+    />
   </form>
 </template>
 ```
@@ -630,6 +757,9 @@ npm run dev
 
 # Run Vue TypeScript typecheck (vue-tsc -b)
 npm run typecheck
+
+# Run unit tests (Zod validation, useForm, idempotency, real-time composables)
+npm test
 
 # Run ESLint with auto-fix
 npm run lint

@@ -20,6 +20,7 @@ The `template-react` template is an enterprise-grade SaaS dashboard starter kit 
 | **State Management** | Zustand 5 | Atomic, zero-boilerplate store with isolated re-renders (`5.0+`) |
 | **Client Routing** | React Router v7 | Nested layouts, data loaders, protected route wrappers (`7.18+`) |
 | **HTTP Client** | Axios 1.21+ | Auto-refresh token on 401, concurrent request queue, global toast |
+| **Form & Validation** | Zod 4 + `useForm` | Schema-driven validation (`4.6+`), dirty/blur UX, 5-backend error bridge |
 | **Development Port** | `5173` | Default URL: [http://localhost:5173](http://localhost:5173) |
 
 ---
@@ -558,38 +559,170 @@ export const LiveNotificationFeed: React.FC = () => {
 
 ## 📝 Form Validation (`Zod v4` + `useForm`)
 
-The React template combines **Zod v4** with the `useForm` hook (`@/hooks/useForm`) and accessible controls (`FormField`, `PasswordInput`, `FormAlertBanner` from `@/components`). Reference implementations are included in `LoginPage`, `RegisterPage` (`/auth/register`), and `CreateUserDialog` (`UsersPage`).
+The React template pairs **Zod v4** with the `useForm` hook (`@/hooks/useForm`), shared validation utilities (`@/utils/validation`), and WCAG-accessible form primitives (`FormField`, `PasswordInput`, `FormAlertBanner` from `@/components`). Full reference implementations live in `LoginPage`, `RegisterPage` (`/auth/register`), and `CreateUserDialog` (`UsersPage`).
 
-```tsx title="src/modules/auth/pages/LoginPage.tsx"
-import { InputText } from 'primereact/inputtext';
-import { FormAlertBanner, FormField, PasswordInput } from '@/components';
-import { useForm } from '@/hooks';
-import { buildAriaDescribedBy } from '@/utils';
-import { loginSchema } from '../schemas/authSchema';
+```mermaid
+flowchart TD
+    Edit["User types in Input"] --> SetVal["form.setValue()\n(Marks dirty + clears submitError)"]
+    SetVal --> Blur{"User blurs field?"}
+    Blur -->|Yes, if dirty| ValField["Validate field via Zod v4\n& mark touched"]
+    ValField -->|Invalid| ShowErr["Render error + aria-invalid\n(Clears live on valid keystroke)"]
+    Edit --> Submit["User clicks Submit (noValidate)"]
+    Submit --> ValAll{"Full Schema Validation"}
+    ValAll -->|Fails| FocusFirst["Expose all errors\n& focusFirstInvalidField()"]
+    ValAll -->|Passes| RunSubmit["Execute onSubmit(validatedData)\n(isSubmitting = true)"]
+    RunSubmit -->|API 4xx / 422 / 409| Bridge["extractApiError()\n(Normalize Express/FastAPI/Go/Java/Rust)"]
+    Bridge --> MapErr["Populate fieldErrors + submitError\n(FormAlertBanner)"]
+```
 
-const form = useForm({
-  schema: loginSchema,
-  initialValues: { email: '', password: '', rememberMe: false },
-  onSubmit: async (values) => {
-    await authApi.login(values);
-  },
+### 1. `Zod v4` Schemas & Reusable Rules (`src/utils/validation.ts`)
+
+Instead of duplicating regexes across modules, `@/utils/validation` exposes a centralized `rules` builder powered by non-deprecated Zod v4 top-level validators (`z.email()`, `z.url()`) and password strength helpers:
+
+- **`rules.requiredString(label, { min, max })`**: Required string with automatic `.trim()`.
+- **`rules.email(label)`**: Non-empty email validation pipeline.
+- **`rules.strongPassword(label, { min, max })`**: Enforces 8–72 chars, uppercase, lowercase, number, and special character (`[!@#$%^&*(),.?":{}|<>]`).
+- **`rules.url(label)`**: Full URL validation including protocol.
+- **`getPasswordChecklist(password)`**: Evaluates all 5 password criteria live to drive accessible requirement checklists (`RegisterPage`).
+
+```typescript title="src/modules/auth/schemas/authSchema.ts"
+import { z } from 'zod';
+import { rules } from '@/utils/validation';
+
+export const loginSchema = z.object({
+  email: rules.email('Email'),
+  password: z.string().min(1, 'Password is required'),
+  rememberMe: z.boolean(),
 });
 
-<form onSubmit={form.handleSubmit} noValidate className="space-y-5">
-  <FormAlertBanner message={form.submitError} />
-  <FormField id="login-email" label="Email" error={form.errors.email} required>
-    <InputText
-      id="login-email"
-      name="email"
-      value={form.values.email}
-      onChange={(e) => form.setValue('email', e.target.value)}
-      onBlur={() => form.handleBlur('email')}
-      invalid={Boolean(form.errors.email)}
-      aria-invalid={form.errors.email ? 'true' : 'false'}
-      aria-describedby={buildAriaDescribedBy('login-email', { hasError: Boolean(form.errors.email) })}
-    />
-  </FormField>
-</form>
+export type LoginFormValues = z.output<typeof loginSchema>;
+
+export const registerSchema = z
+  .object({
+    name: rules.requiredString('Full name', { min: 2, max: 100 }),
+    email: rules.email('Email'),
+    password: rules.strongPassword('Password'),
+    confirmPassword: z.string().min(1, 'Please confirm your password'),
+    acceptTerms: z.boolean().refine((checked) => checked, {
+      message: 'You must accept the terms and privacy policy',
+    }),
+  })
+  .refine((data) => data.password === data.confirmPassword, {
+    path: ['confirmPassword'],
+    message: 'Passwords do not match',
+  });
+```
+
+### 2. `useForm` Hook: State, Actions & Modern UX Timing
+
+The `useForm` hook (`src/hooks/useForm.ts`) orchestrates form state and validation cleanly without third-party form bloat (*Zero-Bloat* per Monorepo Rule E):
+
+| Property / Method | Type & Purpose |
+|---|---|
+| `values` / `errors` / `touched` | Current form state, field error map (`FieldErrors`), and touched flags |
+| `isDirty` / `isSubmitting` / `submitCount` | Dirty state flag, submission loading indicator, and submit attempt counter |
+| `submitError` / `setSubmitError` | Form-level global error banner message (e.g., `INVALID_CREDENTIALS`) |
+| `setValue(field, value)` | Updates field value, marks `dirty`, clears `submitError`, and re-validates live if errors are active |
+| `handleBlur(field)` | Triggers validation **only if field is already `dirty` or form was submitted** (*Dirty + Blur then Input* UX) |
+| `setFieldError` / `setErrors` / `validateForm` | Programmatic error assignment and full validation with `focusFirstInvalidField` |
+| `handleSubmit(event)` | Validates full schema -> focuses first invalid input on failure, or runs `onSubmit` on pass |
+| `reset(nextValues?)` | Resets `values`, `dirty`, `touched`, and `errors` back to initial state (e.g. closing modals) |
+
+> **Modern UX Timing (*Dirty + Blur then Input*)**: Users are never nagged with premature error states when tabbing through untouched fields. Once a field is edited and blurred—or once Submit is pressed—errors appear and clear live on subsequent corrective keystrokes.
+
+### 3. Accessible Form Controls (`@/components/form`) & ARIA Helpers
+
+Three WCAG 2.1 AA compliant form primitives live under `src/components/form/`:
+
+- **`FormField`**: Renders `<label htmlFor={id}>`, required indicator (`aria-hidden="true"`), optional hint (`#${id}-hint`), and error message (`#${id}-error`) with an icon (`pi pi-exclamation-circle`) plus `<span className="sr-only">Error: </span>`.
+- **`PasswordInput`**: Wraps PrimeReact `InputText` with a keyboard-accessible show/hide toggle (`aria-pressed`, `aria-label="Show password"` / `"Hide password"`, `type="button"`), `autoComplete`, and `enterKeyHint`.
+- **`FormAlertBanner`**: Accessible form-level banner (`role="alert"`, `aria-live="polite"`) displaying `form.submitError`.
+- **`buildAriaDescribedBy(fieldId, { hasHint, hasError })`**: Dynamically includes `${id}-error` in `aria-describedby` **only** while an error is actively shown.
+
+### 4. Unified 5-Backend Error Bridge (`extractApiError`)
+
+Whenever `onSubmit` rejects with an `AxiosError` (HTTP 400, 422 `VALIDATION_ERROR`, or 409 `CONFLICT`), `useForm` automatically passes the error to `extractApiError(error)` to normalize validation payloads across all 5 monorepo backends:
+
+| Backend Template | Server Error Payload Shape | Automatic Frontend Mapping |
+|---|---|---|
+| **Express (`Zod`)** | `data.errors` array or conflict `{ field }` | Mapped onto `form.errors[field]` |
+| **FastAPI (`Pydantic`)** | Pydantic validation list inside `data` | Mapped onto `form.errors[field]` |
+| **Go (`validator/v10`)** | PascalCase struct list (`Email`, `Password`) | Normalized to camelCase (`email`, `password`) in `form.errors` |
+| **Java (`Spring Boot`)** | `{ field: message }` map inside `data` | Mapped directly onto `form.errors[field]` |
+| **Rust (`Axum`)** | Issue list or `errors` map | Mapped onto `form.errors[field]` |
+
+Non-field errors (e.g. `401 Unauthorized` / `INVALID_CREDENTIALS`) automatically populate `form.submitError` for `FormAlertBanner`.
+
+### 5. Complete Implementation Example (`LoginPage.tsx`)
+
+```tsx title="src/modules/auth/pages/LoginPage.tsx"
+import { Button } from 'primereact/button';
+import { InputText } from 'primereact/inputtext';
+import { FormAlertBanner, FormField, PasswordInput } from '@/components';
+import { useForm, useIdempotencyKey } from '@/hooks';
+import { buildAriaDescribedBy } from '@/utils';
+import { authApi } from '../api/authApi';
+import type { LoginFormValues } from '../schemas/authSchema';
+import { loginSchema } from '../schemas/authSchema';
+
+export default function LoginPage() {
+  const { key: idempotencyKey, refreshKey } = useIdempotencyKey('auth-login');
+
+  const form = useForm<LoginFormValues, typeof loginSchema>({
+    schema: loginSchema,
+    initialValues: { email: '', password: '', rememberMe: false },
+    onSubmit: async (values) => {
+      await authApi.login(values, { idempotencyKey });
+      refreshKey();
+    },
+  });
+
+  const emailError = form.errors.email;
+  const passwordError = form.errors.password;
+
+  return (
+    <form onSubmit={form.handleSubmit} noValidate className="space-y-5">
+      <FormAlertBanner message={form.submitError} />
+
+      <FormField id="login-email" label="Email" error={emailError} required>
+        <InputText
+          id="login-email"
+          name="email"
+          type="email"
+          autoComplete="username"
+          value={form.values.email}
+          onChange={(e) => form.setValue('email', e.target.value)}
+          onBlur={() => form.handleBlur('email')}
+          invalid={Boolean(emailError)}
+          aria-invalid={emailError ? 'true' : 'false'}
+          aria-describedby={buildAriaDescribedBy('login-email', { hasError: Boolean(emailError) })}
+          className="w-full"
+        />
+      </FormField>
+
+      <FormField id="login-password" label="Password" error={passwordError} required>
+        <PasswordInput
+          id="login-password"
+          name="password"
+          value={form.values.password}
+          onChange={(val) => form.setValue('password', val)}
+          onBlur={() => form.handleBlur('password')}
+          invalid={Boolean(passwordError)}
+          ariaDescribedBy={buildAriaDescribedBy('login-password', { hasError: Boolean(passwordError) })}
+          required
+        />
+      </FormField>
+
+      <Button
+        type="submit"
+        label={form.isSubmitting ? 'Signing in...' : 'Sign in'}
+        loading={form.isSubmitting}
+        disabled={form.isSubmitting}
+        className="w-full"
+      />
+    </form>
+  );
+}
 ```
 
 ---
@@ -616,6 +749,9 @@ npm run dev
 
 # Run TypeScript typecheck (tsc -b)
 npm run typecheck
+
+# Run unit tests (Zod validation, useForm, idempotency, real-time hooks)
+npm test
 
 # Run ESLint with auto-fix
 npm run lint

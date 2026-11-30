@@ -20,6 +20,7 @@ Template `template-vue` adalah starter kit dashboard SaaS enterprise berbasis **
 | **State Management** | Pinia 3 | Setup stores composable (`defineStore`), zero mutation boilerplate (`3.0+`) |
 | **Client Routing** | Vue Router 5 | Nested layouts, dynamic imports, navigation guards (`5.1+`) |
 | **HTTP Client** | Axios 1.21+ | Auto-refresh token 401, concurrent request queue, global toast |
+| **Form & Validasi** | Zod 4 + `useForm` | Schema-driven validation (`4.6+`), dirty/blur UX, 5-backend error bridge |
 | **Port Development** | `5173` | Default URL: [http://localhost:5173](http://localhost:5173) |
 
 ---
@@ -568,40 +569,166 @@ const { status, isConnected, data } = useSSE<NotificationPayload>('http://localh
 
 ## 📝 Form Validation (`Zod v4` + `useForm`)
 
-Template Vue menggunakan `zod` v4 bersama composable `useForm` (`@/composables/useForm`) serta komponen UI aksesibel (`FormField`, `PasswordInput`, `FormAlertBanner` dari `@/components`). Pola ini sudah diterapkan di `LoginPage`, `RegisterPage` (`/auth/register`), dan `CreateUserDialog` (`UsersPage`).
+Template Vue menggunakan `zod` v4 bersama composable reaktif `useForm` (`@/composables/useForm`), utilitas validasi (`@/utils/validation`), serta komponen UI aksesibel (`FormField`, `PasswordInput`, `FormAlertBanner` di `@/components`). Pola ini sudah diterapkan penuh di `LoginPage`, `RegisterPage` (`/auth/register`), dan `CreateUserDialog` (`UsersPage`).
+
+```mermaid
+flowchart TD
+    Edit["User mengetik (v-model)"] --> HandleIn["handleInput()\n(Tandai dirty + bersihkan submitError)"]
+    HandleIn --> Blur{"User keluar field (blur)?"}
+    Blur -->|Ya, dirty| ValField["Validasi field via Zod v4\n& tandai touched"]
+    ValField -->|Invalid| ShowErr["Tampilkan error + aria-invalid\n(Hapus otomatis saat dikoreksi)"]
+    Edit --> Submit["User menekan Submit (novalidate)"]
+    Submit --> ValAll{"Validasi seluruh schema"}
+    ValAll -->|Gagal| FocusFirst["Tampilkan semua error\n& focusFirstInvalidField()"]
+    ValAll -->|Lolos| RunSubmit["Jalankan onSubmit(validatedData)\n(isSubmitting = true)"]
+    RunSubmit -->|API 4xx / 422 / 409| Bridge["extractApiError()\n(Normalisasi Express/FastAPI/Go/Java/Rust)"]
+    Bridge --> MapErr["Petakan errors reactive + submitError\n(FormAlertBanner)"]
+```
+
+### 1. Skema `Zod v4` & Reusable Field Rules (`src/utils/validation.ts`)
+
+Seluruh aturan form terpusat pada objek builder `rules` dengan validator non-deprecated top-level Zod v4 (`z.email()`, `z.url()`) serta helper checklist kekuatan password:
+
+- **`rules.requiredString(label, { min, max })`**: String wajib isi dengan `.trim()` otomatis.
+- **`rules.email(label)`**: Validasi format email non-kosong.
+- **`rules.strongPassword(label, { min, max })`**: Enforce panjang 8–72 karakter, minimal 1 huruf besar, huruf kecil, angka, dan karakter spesial (`[!@#$%^&*(),.?":{}|<>]`).
+- **`rules.url(label)`**: Validasi format URL lengkap.
+- **`getPasswordChecklist(password)`**: Menghitung 5 status kriteria password secara reaktif untuk checklist UI (`RegisterPage`).
+
+```typescript title="src/modules/auth/schemas/authSchema.ts"
+import { z } from 'zod';
+import { rules } from '@/utils/validation';
+
+export const loginSchema = z.object({
+  email: rules.email('Email'),
+  password: z.string().min(1, 'Password is required'),
+  rememberMe: z.boolean(),
+});
+
+export type LoginFormValues = z.output<typeof loginSchema>;
+
+export const registerSchema = z
+  .object({
+    name: rules.requiredString('Full name', { min: 2, max: 100 }),
+    email: rules.email('Email'),
+    password: rules.strongPassword('Password'),
+    confirmPassword: z.string().min(1, 'Please confirm your password'),
+    acceptTerms: z.boolean().refine((checked) => checked, {
+      message: 'You must accept the terms and privacy policy',
+    }),
+  })
+  .refine((data) => data.password === data.confirmPassword, {
+    path: ['confirmPassword'],
+    message: 'Passwords do not match',
+  });
+```
+
+### 2. Composable `useForm`: Reaktivitas & UX Timing
+
+Composable `useForm` (`src/composables/useForm.ts`) memanfaatkan `reactive()` dan `ref()` bawaan Vue 3 tanpa dependensi library form tambahan (*Zero-Bloat* sesuai Monorepo Rule E):
+
+| Properti / Method | Tipe & Kegunaan |
+|---|---|
+| `values` / `errors` / `touched` | Reactive object `values`, `errors`, dan `ComputedRef` `touched` |
+| `isDirty` / `isSubmitting` / `submitCount` | `ComputedRef<boolean>` `isDirty`, `Ref<boolean>` `isSubmitting`, dan `submitCount` |
+| `submitError` / `setSubmitError` | `Ref<string \| null>` untuk error tingkat form (contoh: `INVALID_CREDENTIALS`) |
+| `handleInput(field)` / `setValue(field, val)` | Menandai field `dirty`, menghapus `submitError`, dan memvalidasi live saat error aktif |
+| `handleBlur(field)` | Memicu validasi **hanya jika field sudah `dirty` atau pernah di-submit** (*Dirty + Blur then Input* UX) |
+| `setFieldError` / `setErrors` / `validateForm` | Penetapan error manual atau validasi eksplisit seluruh form (`focusFirstInvalidField`) |
+| `handleSubmit(event)` | Validasi penuh -> jika gagal arahkan fokus ke input invalid pertama; jika lolos jalankan `onSubmit` |
+| `reset(nextValues?)` | Mereset seluruh `values`, `dirty`, `touched`, dan `errors` (berguna saat modal `Dialog` ditutup) |
+
+> **Strategi UX Modern (*Dirty + Blur then Input*)**: Pengguna tidak langsung diserbu pesan error hanya karena klik masuk dan keluar dari input kosong sebelum mengisinya. Namun, setelah user mengetik dan keluar (`blur`), atau setelah menekan Submit, error tampil dan langsung hilang begitu input diperbaiki.
+
+### 3. Komponen Form Aksesibel (`@/components/form`) & ARIA Helpers
+
+Template menyediakan 3 komponen form standar **WCAG 2.1 AA** di `src/components/form/`:
+
+- **`FormField`**: Merender `<label :for="id">`, tanda `*` (`aria-hidden="true"`), hint (`#${id}-hint`), serta pesan error (`#${id}-error`) dengan ikon `pi pi-exclamation-circle` dan teks `<span class="sr-only">Error: </span>`.
+- **`PasswordInput`**: Membungkus PrimeVue `InputText` dengan toggle Show/Hide password berbasis keyboard (`aria-pressed`, `aria-label="Show password"` / `"Hide password"`, `type="button"`), `autocomplete`, dan `enterkeyhint`.
+- **`FormAlertBanner`**: Banner peringatan (`role="alert"`, `aria-live="polite"`) untuk `submitError` tingkat form.
+- **`buildAriaDescribedBy(fieldId, { hasHint, hasError })`**: Helper dari `@/utils` yang menautkan ID `${id}-error` ke `aria-describedby` **hanya** saat field sedang invalid.
+
+### 4. Normalisasi Error 5 Backend (`extractApiError`)
+
+Ketika `onSubmit` gagal akibat `AxiosError` (HTTP 400, 422 `VALIDATION_ERROR`, atau 409 `CONFLICT`), `useForm` memanggil `extractApiError(error)` untuk menyeragamkan format error dari seluruh 5 template backend monorepo:
+
+| Backend Template | Format Payload Error Backend | Perilaku Pemetaan Otomatis Frontend |
+|---|---|---|
+| **Express (`Zod`)** | `data.errors` array atau konflik `{ field }` | Dipetakan ke `errors[field]` |
+| **FastAPI (`Pydantic`)** | List issue validasi di `data` | Dipetakan ke `errors[field]` |
+| **Go (`validator/v10`)** | List struct PascalCase (`Email`, `Password`) | Dikonversi ke camelCase (`email`, `password`) ke `errors` |
+| **Java (`Spring Boot`)** | Map key-value `{ field: message }` di `data` | Dipetakan langsung ke `errors[field]` |
+| **Rust (`Axum`)** | Array issue atau objek `errors` | Dipetakan ke `errors[field]` |
+
+Error non-field (contoh: `401 Unauthorized` / `INVALID_CREDENTIALS`) otomatis mengisi `submitError.value` untuk dirender oleh `FormAlertBanner`.
+
+### 5. Contoh Implementasi Lengkap (`LoginPage.vue`)
 
 ```vue title="src/modules/auth/pages/LoginPage.vue"
 <script setup lang="ts">
+import Button from 'primevue/button';
 import InputText from 'primevue/inputtext';
-import { FormAlertBanner, FormField } from '@/components';
-import { useForm } from '@/composables';
+import { FormAlertBanner, FormField, PasswordInput } from '@/components';
+import { useForm, useIdempotencyKey } from '@/composables';
 import { buildAriaDescribedBy } from '@/utils';
+import { authApi } from '../api/authApi';
+import type { LoginFormValues } from '../schemas/authSchema';
 import { loginSchema } from '../schemas/authSchema';
 
-const { values, errors, submitError, handleInput, handleBlur, handleSubmit } = useForm({
-  schema: loginSchema,
-  initialValues: { email: '', password: '', rememberMe: false },
-  onSubmit: async (payload) => {
-    await authApi.login(payload);
-  },
-});
+const { key: idempotencyKey, refreshKey } = useIdempotencyKey('auth-login');
+
+const { values, errors, isSubmitting, submitError, handleInput, handleBlur, handleSubmit } =
+  useForm<LoginFormValues, typeof loginSchema>({
+    schema: loginSchema,
+    initialValues: { email: '', password: '', rememberMe: false },
+    onSubmit: async (payload) => {
+      await authApi.login(payload, { idempotencyKey: idempotencyKey.value });
+      refreshKey();
+    },
+  });
 </script>
 
 <template>
   <form novalidate class="space-y-5" @submit.prevent="handleSubmit($event)">
     <FormAlertBanner :message="submitError" />
+
     <FormField id="login-email" label="Email" :error="errors.email" required>
       <InputText
         id="login-email"
         v-model="values.email"
         name="email"
+        type="email"
+        autocomplete="username"
         :invalid="Boolean(errors.email)"
         :aria-invalid="errors.email ? 'true' : 'false'"
         :aria-describedby="buildAriaDescribedBy('login-email', { hasError: Boolean(errors.email) })"
+        class="w-full"
         @update:model-value="handleInput('email')"
         @blur="handleBlur('email')"
       />
     </FormField>
+
+    <FormField id="login-password" label="Password" :error="errors.password" required>
+      <PasswordInput
+        id="login-password"
+        v-model="values.password"
+        name="password"
+        :invalid="Boolean(errors.password)"
+        :aria-described-by="buildAriaDescribedBy('login-password', { hasError: Boolean(errors.password) })"
+        required
+        @update:model-value="handleInput('password')"
+        @blur="handleBlur('password')"
+      />
+    </FormField>
+
+    <Button
+      type="submit"
+      :label="isSubmitting ? 'Signing in...' : 'Sign in'"
+      :loading="isSubmitting"
+      :disabled="isSubmitting"
+      class="w-full"
+    />
   </form>
 </template>
 ```
@@ -630,6 +757,9 @@ npm run dev
 
 # Verifikasi type check TypeScript (vue-tsc -b)
 npm run typecheck
+
+# Menjalankan unit test (validasi Zod, useForm, idempotency, real-time composables)
+npm test
 
 # Menjalankan static linter ESLint dengan auto-fix
 npm run lint

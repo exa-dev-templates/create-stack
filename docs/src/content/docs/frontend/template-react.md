@@ -20,6 +20,7 @@ Template `template-react` adalah starter kit dashboard SaaS enterprise berbasis 
 | **State Management** | Zustand 5 | Atomic, zero-boilerplate store dengan mutasi minimalis (`5.0+`) |
 | **Client Routing** | React Router v7 | Nested layouts, data loaders, protected route wrappers (`7.18+`) |
 | **HTTP Client** | Axios 1.21+ | Auto-refresh token 401, concurrent request queue, global toast |
+| **Form & Validasi** | Zod 4 + `useForm` | Schema-driven validation (`4.6+`), dirty/blur UX, 5-backend error bridge |
 | **Port Development** | `5173` | Default URL: [http://localhost:5173](http://localhost:5173) |
 
 ---
@@ -559,38 +560,170 @@ export const LiveNotificationFeed: React.FC = () => {
 
 ## 📝 Form Validation (`Zod v4` + `useForm`)
 
-Template React menggunakan `zod` v4 bersama custom hook `useForm` (`@/hooks/useForm`) serta komponen `FormField`, `PasswordInput`, dan `FormAlertBanner` (`@/components`). Pola ini diimplementasikan penuh di `LoginPage`, `RegisterPage` (`/auth/register`), dan `CreateUserDialog` (`UsersPage`).
+Template React menggunakan `zod` v4 bersama custom hook `useForm` (`@/hooks/useForm`), utilitas validasi (`@/utils/validation`), serta komponen UI aksesibel (`FormField`, `PasswordInput`, `FormAlertBanner` di `@/components`). Pola ini sudah diimplementasikan penuh di `LoginPage`, `RegisterPage` (`/auth/register`), dan `CreateUserDialog` (`UsersPage`).
 
-```tsx title="src/modules/auth/pages/LoginPage.tsx"
-import { InputText } from 'primereact/inputtext';
-import { FormAlertBanner, FormField, PasswordInput } from '@/components';
-import { useForm } from '@/hooks';
-import { buildAriaDescribedBy } from '@/utils';
-import { loginSchema } from '../schemas/authSchema';
+```mermaid
+flowchart TD
+    Edit["User mengetik di Input"] --> SetVal["form.setValue()\n(Tandai dirty + bersihkan submitError)"]
+    SetVal --> Blur{"User keluar field (blur)?"}
+    Blur -->|Ya, dirty| ValField["Validasi field via Zod v4\n& tandai touched"]
+    ValField -->|Invalid| ShowErr["Tampilkan pesan error + aria-invalid\n(Hapus otomatis saat dikoreksi)"]
+    Edit --> Submit["User menekan Submit (noValidate)"]
+    Submit --> ValAll{"Validasi seluruh schema"}
+    ValAll -->|Gagal| FocusFirst["Tampilkan semua error\n& focusFirstInvalidField()"]
+    ValAll -->|Lolos| RunSubmit["Jalankan onSubmit(validatedData)\n(isSubmitting = true)"]
+    RunSubmit -->|API 4xx / 422 / 409| Bridge["extractApiError()\n(Normalisasi Express/FastAPI/Go/Java/Rust)"]
+    Bridge --> MapErr["Petakan fieldErrors + set submitError\n(FormAlertBanner)"]
+```
 
-const form = useForm({
-  schema: loginSchema,
-  initialValues: { email: '', password: '', rememberMe: false },
-  onSubmit: async (values) => {
-    await authApi.login(values);
-  },
+### 1. Skema `Zod v4` & Reusable Field Rules (`src/utils/validation.ts`)
+
+Alih-alih menulis regex berulang di setiap halaman, template menyediakan objek builder `rules` yang memakai validator non-deprecated top-level Zod v4 (`z.email()`, `z.url()`) serta helper checklist kekuatan password:
+
+- **`rules.requiredString(label, { min, max })`**: String wajib isi dengan `.trim()` otomatis.
+- **`rules.email(label)`**: Validasi format email non-kosong.
+- **`rules.strongPassword(label, { min, max })`**: Enforce panjang 8–72 karakter, minimal 1 huruf besar, huruf kecil, angka, dan karakter spesial (`[!@#$%^&*(),.?":{}|<>]`).
+- **`rules.url(label)`**: Validasi format URL lengkap.
+- **`getPasswordChecklist(password)`**: Mengembalikan status 5 kriteria kekuatan password secara reaktif untuk helper UI pada form registrasi (`RegisterPage`).
+
+```typescript title="src/modules/auth/schemas/authSchema.ts"
+import { z } from 'zod';
+import { rules } from '@/utils/validation';
+
+export const loginSchema = z.object({
+  email: rules.email('Email'),
+  password: z.string().min(1, 'Password is required'),
+  rememberMe: z.boolean(),
 });
 
-<form onSubmit={form.handleSubmit} noValidate className="space-y-5">
-  <FormAlertBanner message={form.submitError} />
-  <FormField id="login-email" label="Email" error={form.errors.email} required>
-    <InputText
-      id="login-email"
-      name="email"
-      value={form.values.email}
-      onChange={(e) => form.setValue('email', e.target.value)}
-      onBlur={() => form.handleBlur('email')}
-      invalid={Boolean(form.errors.email)}
-      aria-invalid={form.errors.email ? 'true' : 'false'}
-      aria-describedby={buildAriaDescribedBy('login-email', { hasError: Boolean(form.errors.email) })}
-    />
-  </FormField>
-</form>
+export type LoginFormValues = z.output<typeof loginSchema>;
+
+export const registerSchema = z
+  .object({
+    name: rules.requiredString('Full name', { min: 2, max: 100 }),
+    email: rules.email('Email'),
+    password: rules.strongPassword('Password'),
+    confirmPassword: z.string().min(1, 'Please confirm your password'),
+    acceptTerms: z.boolean().refine((checked) => checked, {
+      message: 'You must accept the terms and privacy policy',
+    }),
+  })
+  .refine((data) => data.password === data.confirmPassword, {
+    path: ['confirmPassword'],
+    message: 'Passwords do not match',
+  });
+```
+
+### 2. Hook `useForm`: State, Actions & UX Timing
+
+Hook `useForm` (`src/hooks/useForm.ts`) mengorkestrasi seluruh state form dan validasi berbasis skema tanpa bergantung pada form library eksternal (*Zero-Bloat* sesuai Monorepo Rule E):
+
+| Properti / Method | Tipe / Kegunaan |
+|---|---|
+| `values` / `errors` / `touched` | Nilai form saat ini, map pesan error per field, serta status field yang sudah disentuh |
+| `isDirty` / `isSubmitting` / `submitCount` | Status perubahan form, indikator loading saat `onSubmit` aktif, dan jumlah percobaan submit |
+| `submitError` / `setSubmitError` | Pesan error global tingkat form (misalnya `INVALID_CREDENTIALS` dari API) |
+| `setValue(field, value)` | Mengubah nilai field, menandai `dirty`, menghapus `submitError`, dan memvalidasi ulang jika error sedang aktif |
+| `handleBlur(field)` | Memicu validasi **hanya jika field sudah `dirty` atau pernah di-submit** (*Dirty + Blur then Input* UX) |
+| `setFieldError` / `setErrors` / `validateForm` | Kontrol manual error atau validasi eksplisit seluruh form (`focusFirstInvalidField`) |
+| `handleSubmit(event)` | Validasi penuh -> jika gagal arahkan fokus ke input invalid pertama; jika lolos jalankan `onSubmit` |
+| `reset(nextValues?)` | Mengembalikan form, status `dirty`, `touched`, dan `errors` ke kondisi awal (berguna saat menutup `Dialog`) |
+
+> **Strategi UX Modern (*Dirty + Blur then Input*)**: Pengguna tidak langsung diserbu pesan error hanya karena klik masuk dan keluar dari input kosong sebelum mengisinya. Namun, setelah user mengetik dan keluar (`blur`), atau setelah menekan tombol Submit, error akan tampil dan otomatis hilang seketika saat input diperbaiki.
+
+### 3. Komponen Form Aksesibel (`@/components/form`) & ARIA Helpers
+
+Template menyediakan 3 komponen form standar **WCAG 2.1 AA** di `src/components/form/`:
+
+- **`FormField`**: Merender `<label htmlFor={id}>`, indikator `*` (`aria-hidden="true"`), teks bantuan opsional (`#${id}-hint`), serta pesan error (`#${id}-error`) lengkap dengan ikon `pi pi-exclamation-circle` dan teks `<span className="sr-only">Error: </span>` untuk screen reader.
+- **`PasswordInput`**: Membungkus PrimeReact `InputText` dengan tombol Show/Hide password berbasis keyboard (`aria-pressed`, `aria-label="Show password"` / `"Hide password"`, `type="button"`), `autoComplete`, dan `enterKeyHint`.
+- **`FormAlertBanner`**: Banner peringatan (`role="alert"`, `aria-live="polite"`) untuk menampilkan `form.submitError` tingkat form.
+- **`buildAriaDescribedBy(fieldId, { hasHint, hasError })`**: Helper dari `@/utils` yang menautkan ID `${id}-error` ke `aria-describedby` **hanya** saat field sedang invalid.
+
+### 4. Normalisasi Error 5 Backend (`extractApiError`)
+
+Ketika `onSubmit` melempar `AxiosError` (HTTP 400, 422 `VALIDATION_ERROR`, atau 409 `CONFLICT`), `useForm` otomatis memanggil `extractApiError(error)` untuk menormalkan format payload yang berbeda-beda dari seluruh 5 template backend monorepo:
+
+| Backend Template | Format Payload Error Backend | Perilaku Pemetaan Otomatis Frontend |
+|---|---|---|
+| **Express (`Zod`)** | `data.errors` array atau konflik `{ field }` | Dipetakan ke `form.errors[field]` |
+| **FastAPI (`Pydantic`)** | List issue validasi di `data` | Dipetakan ke `form.errors[field]` |
+| **Go (`validator/v10`)** | List struct PascalCase (`Email`, `Password`) | Dikonversi ke camelCase (`email`, `password`) ke `form.errors` |
+| **Java (`Spring Boot`)** | Map key-value `{ field: message }` di `data` | Dipetakan langsung ke `form.errors[field]` |
+| **Rust (`Axum`)** | Array issue atau objek `errors` | Dipetakan ke `form.errors[field]` |
+
+Jika respons berisi error non-field (contoh: `401 Unauthorized` / `INVALID_CREDENTIALS`), pesan otomatis masuk ke `form.submitError` dan muncul di `FormAlertBanner`.
+
+### 5. Contoh Implementasi Lengkap (`LoginPage.tsx`)
+
+```tsx title="src/modules/auth/pages/LoginPage.tsx"
+import { Button } from 'primereact/button';
+import { InputText } from 'primereact/inputtext';
+import { FormAlertBanner, FormField, PasswordInput } from '@/components';
+import { useForm, useIdempotencyKey } from '@/hooks';
+import { buildAriaDescribedBy } from '@/utils';
+import { authApi } from '../api/authApi';
+import type { LoginFormValues } from '../schemas/authSchema';
+import { loginSchema } from '../schemas/authSchema';
+
+export default function LoginPage() {
+  const { key: idempotencyKey, refreshKey } = useIdempotencyKey('auth-login');
+
+  const form = useForm<LoginFormValues, typeof loginSchema>({
+    schema: loginSchema,
+    initialValues: { email: '', password: '', rememberMe: false },
+    onSubmit: async (values) => {
+      await authApi.login(values, { idempotencyKey });
+      refreshKey();
+    },
+  });
+
+  const emailError = form.errors.email;
+  const passwordError = form.errors.password;
+
+  return (
+    <form onSubmit={form.handleSubmit} noValidate className="space-y-5">
+      <FormAlertBanner message={form.submitError} />
+
+      <FormField id="login-email" label="Email" error={emailError} required>
+        <InputText
+          id="login-email"
+          name="email"
+          type="email"
+          autoComplete="username"
+          value={form.values.email}
+          onChange={(e) => form.setValue('email', e.target.value)}
+          onBlur={() => form.handleBlur('email')}
+          invalid={Boolean(emailError)}
+          aria-invalid={emailError ? 'true' : 'false'}
+          aria-describedby={buildAriaDescribedBy('login-email', { hasError: Boolean(emailError) })}
+          className="w-full"
+        />
+      </FormField>
+
+      <FormField id="login-password" label="Password" error={passwordError} required>
+        <PasswordInput
+          id="login-password"
+          name="password"
+          value={form.values.password}
+          onChange={(val) => form.setValue('password', val)}
+          onBlur={() => form.handleBlur('password')}
+          invalid={Boolean(passwordError)}
+          ariaDescribedBy={buildAriaDescribedBy('login-password', { hasError: Boolean(passwordError) })}
+          required
+        />
+      </FormField>
+
+      <Button
+        type="submit"
+        label={form.isSubmitting ? 'Signing in...' : 'Sign in'}
+        loading={form.isSubmitting}
+        disabled={form.isSubmitting}
+        className="w-full"
+      />
+    </form>
+  );
+}
 ```
 
 ---
@@ -617,6 +750,9 @@ npm run dev
 
 # Verifikasi type check TypeScript (tsc -b)
 npm run typecheck
+
+# Menjalankan unit test (validasi Zod, useForm, idempotency, real-time hooks)
+npm test
 
 # Menjalankan static linter ESLint dengan auto-fix
 npm run lint
