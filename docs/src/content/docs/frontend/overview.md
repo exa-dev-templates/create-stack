@@ -12,11 +12,11 @@ Kedua template frontend (`template-react` dan `template-vue`) dibangun di atas s
 | Dimensi Arsitektur | React 19 (`template-react`) | Vue 3 (`template-vue`) |
 | :--- | :--- | :--- |
 | **Framework & Versi** | React 19 + TypeScript (Strict) | Vue 3 (`<script setup lang="ts">`) |
-| **Build Tooling** | Vite 6 + `@vitejs/plugin-react` | Vite 6 + `@vitejs/plugin-vue` |
+| **Build Tooling** | Vite 8 + `@vitejs/plugin-react` | Vite 8 + `@vitejs/plugin-vue` |
 | **CSS Engine** | Tailwind CSS v4 (`@tailwindcss/vite`) | Tailwind CSS v4 (`@tailwindcss/vite`) |
 | **UI Components** | PrimeReact (Aura Theme Preset) | PrimeVue (Aura Theme Preset) |
 | **State Management** | Zustand 5 | Pinia 3 (Setup Stores Pattern) |
-| **Routing** | React Router v7 (`createBrowserRouter`) | Vue Router 4 (`createRouter`) |
+| **Routing** | React Router v7 (`createBrowserRouter`) | Vue Router 5 (`createRouter`) |
 | **Enterprise HTTP Client** | Axios + Bearer Cookie Auto-Injection | Axios + Bearer Cookie Auto-Injection |
 | **Token Refresh Queue** | Concurrency-safe 401 buffer (`failedQueue`) | Concurrency-safe 401 buffer (`failedQueue`) |
 | **Form Validation & Schema** | `Zod v4` + Custom `useForm` + Server Error Bridge | `Zod v4` + Custom `useForm` + Server Error Bridge |
@@ -36,18 +36,19 @@ src/
 ├── api/             # Central Axios client (client.ts), interceptors, token refresh queue
 ├── assets/          # Static assets (gambar, font, global CSS)
 ├── components/      # UI components global & reusable (ErrorBoundary, ToastProvider)
+│   ├── form/        # Komponen form aksesibel (FormField, PasswordInput, FormAlertBanner)
 │   └── layout/      # Sidebar, Header, Breadcrumbs
-├── hooks/           # (React) Custom hooks (useWebSocket, useSSE, useIdempotencyKey, useDarkMode)
-├── composables/     # (Vue) Composables (useWebSocket, useSSE, useIdempotencyKey, useDarkMode)
+├── hooks/           # (React) Custom hooks (useForm, useWebSocket, useSSE, useIdempotencyKey, useDarkMode)
+├── composables/     # (Vue) Composables (useForm, useWebSocket, useSSE, useIdempotencyKey, useDarkMode)
 ├── layouts/         # Wrapper tata letak halaman (DashboardLayout, AuthLayout)
 ├── modules/         # Feature modules terisolasi per domain bisnis
-│   ├── auth/        # Login, Register, auth store, types, API
+│   ├── auth/        # Login, Register, schemas (Zod v4), auth store, types, API
 │   ├── dashboard/   # Dashboard widgets, metric cards
-│   └── users/       # DataTable user, dialog, usersApi
+│   └── users/       # DataTable user, dialog, schemas (Zod v4), usersApi
 ├── pages/           # Root view-level routing (NotFound, fallback)
 ├── stores/          # State management global (Zustand di React / Pinia di Vue)
 ├── types/           # TypeScript interfaces, types, dan standard envelopes
-└── utils/           # Helper functions murni (native cookies, formatting uang/tanggal, logger)
+└── utils/           # Helper functions (validation, idempotency, cookies, formatters, logger)
 ```
 
 > **Catatan Barrel Exports**: Setiap direktori utama dan modul fitur memiliki `index.ts` (Barrel Export). Ini memungkinkan impor yang ringkas dan bersih, misalnya:
@@ -91,10 +92,10 @@ Kedua template frontend menyediakan utilitas real-time *Native-First & Zero-Bloa
 
 Kedua template frontend dilengkapi engine validasi deklaratif berbasis **Zod v4** (`src/utils/validation.ts`) yang dipadukan dengan `useForm` (React hook & Vue composable) serta komponen UI aksesibel (`FormField`, `PasswordInput`, `FormAlertBanner`):
 
-- **Schema-Driven Type Safety**: Memakai aturan Zod v4 terstandarisasi (`rules.email`, `rules.strongPassword`, `rules.requiredString`) dengan *static type inference* serta dukungan validasi silang (`.refine()`).
-- **UX Timing Modern (*Dirty + Blur then Input*)**: Tidak memunculkan error sebelum pengguna mengedit field lalu keluar (`blur`). Begitu error tampil, perbaikan input langsung menghilangkan error secara real-time saat mengetik.
-- **Aksesibilitas WCAG & Fokus Otomatis**: Otomatis menyinkronkan `aria-invalid`, menautkan `aria-describedby` hanya saat field invalid, dan mengarahkan keyboard focus ke field invalid pertama (`focusFirstInvalidField`) ketika submit gagal.
-- **Unified 5-Backend Error Bridge (`extractApiError`)**: Otomatis menormalisasi payload `VALIDATION_ERROR` & `CONFLICT` dari seluruh template backend (`Express`, `FastAPI`, `Go Fiber`, `Spring Boot`, dan `Rust Axum`) ke error per field.
+- **Schema-Driven Type Safety**: Memakai aturan Zod v4 terstandarisasi (`rules.requiredString`, `rules.email`, `rules.strongPassword`, `rules.url`) dengan *static type inference*, dukungan validasi silang (`.refine()`), serta helper live checklist `getPasswordChecklist()`.
+- **UX Timing Modern (*Dirty + Blur then Input*)**: Tidak memunculkan error sebelum pengguna mengedit field lalu keluar (`blur`). Begitu error tampil, perbaikan input langsung menghilangkan error secara real-time saat mengetik. Tombol submit tetap dapat diklik dan tidak di-disable sebelum submit.
+- **Aksesibilitas WCAG & Fokus Otomatis**: Otomatis menyinkronkan `aria-invalid`, menautkan error ID ke `aria-describedby` via `buildAriaDescribedBy()` hanya saat field invalid, menyediakan indikator non-warna (ikon + teks `sr-only`), dan mengarahkan keyboard focus ke field invalid pertama (`focusFirstInvalidField()`) ketika submit gagal.
+- **Unified 5-Backend Error Bridge (`extractApiError`)**: Otomatis menormalisasi payload `VALIDATION_ERROR` & `CONFLICT` dari seluruh template backend (`Express`, `FastAPI`, `Go Fiber`, `Spring Boot`, dan `Rust Axum`) langsung ke error per field maupun `submitError`.
 
 ---
 

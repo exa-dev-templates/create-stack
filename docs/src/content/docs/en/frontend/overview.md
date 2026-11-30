@@ -12,11 +12,11 @@ Both frontend templates (`template-react` and `template-vue`) are built upon a c
 | Architecture Dimension | React 19 (`template-react`) | Vue 3 (`template-vue`) |
 | :--- | :--- | :--- |
 | **Framework & Version** | React 19 + TypeScript (Strict) | Vue 3 (`<script setup lang="ts">`) |
-| **Build Tooling** | Vite 6 + `@vitejs/plugin-react` | Vite 6 + `@vitejs/plugin-vue` |
+| **Build Tooling** | Vite 8 + `@vitejs/plugin-react` | Vite 8 + `@vitejs/plugin-vue` |
 | **CSS Engine** | Tailwind CSS v4 (`@tailwindcss/vite`) | Tailwind CSS v4 (`@tailwindcss/vite`) |
 | **UI Components** | PrimeReact (Aura Theme Preset) | PrimeVue (Aura Theme Preset) |
 | **State Management** | Zustand 5 | Pinia 3 (Setup Stores Pattern) |
-| **Routing** | React Router v7 (`createBrowserRouter`) | Vue Router 4 (`createRouter`) |
+| **Routing** | React Router v7 (`createBrowserRouter`) | Vue Router 5 (`createRouter`) |
 | **Enterprise HTTP Client** | Axios + Bearer Cookie Auto-Injection | Axios + Bearer Cookie Auto-Injection |
 | **Token Refresh Queue** | Concurrency-safe 401 buffer (`failedQueue`) | Concurrency-safe 401 buffer (`failedQueue`) |
 | **Form Validation & Schema** | `Zod v4` + Custom `useForm` + Server Error Bridge | `Zod v4` + Custom `useForm` + Server Error Bridge |
@@ -36,18 +36,19 @@ src/
 ├── api/             # Central Axios client (client.ts), interceptors, token refresh queue
 ├── assets/          # Static assets (images, fonts, global CSS)
 ├── components/      # Global & reusable UI components (ErrorBoundary, ToastProvider)
+│   ├── form/        # Accessible form primitives (FormField, PasswordInput, FormAlertBanner)
 │   └── layout/      # Sidebar, Header, Breadcrumbs
-├── hooks/           # (React) Custom hooks (useWebSocket, useSSE, useIdempotencyKey, useDarkMode)
-├── composables/     # (Vue) Composables (useWebSocket, useSSE, useIdempotencyKey, useDarkMode)
+├── hooks/           # (React) Custom hooks (useForm, useWebSocket, useSSE, useIdempotencyKey, useDarkMode)
+├── composables/     # (Vue) Composables (useForm, useWebSocket, useSSE, useIdempotencyKey, useDarkMode)
 ├── layouts/         # Layout shells (DashboardLayout, AuthLayout)
 ├── modules/         # Encapsulated feature modules per business domain
-│   ├── auth/        # Login, Register, auth store, types, API
+│   ├── auth/        # Login, Register, schemas (Zod v4), auth store, types, API
 │   ├── dashboard/   # Dashboard widgets, metric cards
-│   └── users/       # User DataTable, dialog, usersApi
+│   └── users/       # User DataTable, dialog, schemas (Zod v4), usersApi
 ├── pages/           # Root view-level routing (NotFound, fallback)
 ├── stores/          # Global state management (Zustand in React / Pinia in Vue)
 ├── types/           # TypeScript interfaces, types, and standard envelopes
-└── utils/           # Pure utility helpers (native cookies, formatters, logger)
+└── utils/           # Pure helpers (validation, idempotency, cookies, formatters, logger)
 ```
 
 > **Barrel Exports Pattern**: Every primary directory and feature module exports a public `index.ts`. This encourages clean, unbloated imports:
@@ -91,10 +92,10 @@ Both frontend templates provide production-grade, *Native-First & Zero-Bloat* re
 
 Both frontend templates provide schema-driven form validation powered by **Zod v4** (`src/utils/validation.ts`), unified `useForm` hooks/composables, and accessible form controls (`FormField`, `PasswordInput`, `FormAlertBanner`):
 
-- **Schema-Driven Type Safety**: Reusable Zod v4 field builders (`rules.email`, `rules.strongPassword`, `rules.requiredString`) with full static inference and cross-field `.refine()` checks.
-- **Modern UX Timing (*Dirty + Blur then Input*)**: Defers errors until a user edits and blurs a field, and clears errors live on input as soon as corrected. Submit buttons remain clickable and focus is automatically routed to the first invalid control.
-- **Accessible ARIA Binding**: Synchronizes `aria-invalid`, appends error IDs into `aria-describedby` only while invalid, and provides non-color visual indicators alongside keyboard-accessible password unmask toggles.
-- **Unified 5-Backend Error Bridge (`extractApiError`)**: Automatically extracts server field errors from `Express`, `FastAPI`, `Go Fiber`, `Spring Boot`, and `Rust Axum` validation responses directly onto form fields.
+- **Schema-Driven Type Safety**: Reusable Zod v4 field builders (`rules.requiredString`, `rules.email`, `rules.strongPassword`, `rules.url`) with full static inference, cross-field `.refine()` checks, and live checklist helpers via `getPasswordChecklist()`.
+- **Modern UX Timing (*Dirty + Blur then Input*)**: Defers errors until a user edits and blurs a field, and clears errors live on input as soon as corrected. Submit buttons remain clickable and focus is automatically routed to the first invalid control (`focusFirstInvalidField()`).
+- **Accessible ARIA Binding**: Synchronizes `aria-invalid`, appends error IDs into `aria-describedby` via `buildAriaDescribedBy()` only while invalid, and provides non-color visual indicators alongside keyboard-accessible password unmask toggles.
+- **Unified 5-Backend Error Bridge (`extractApiError`)**: Automatically extracts server field errors from `Express`, `FastAPI`, `Go Fiber`, `Spring Boot`, and `Rust Axum` validation/conflict responses directly onto form fields and `submitError`.
 
 ---
 
