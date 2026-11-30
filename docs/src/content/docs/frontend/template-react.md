@@ -557,6 +557,44 @@ export const LiveNotificationFeed: React.FC = () => {
 
 ---
 
+## 📝 Form Validation (`Zod v4` + `useForm`)
+
+Template React menggunakan `zod` v4 bersama custom hook `useForm` (`@/hooks/useForm`) serta komponen `FormField`, `PasswordInput`, dan `FormAlertBanner` (`@/components`). Pola ini diimplementasikan penuh di `LoginPage`, `RegisterPage` (`/auth/register`), dan `CreateUserDialog` (`UsersPage`).
+
+```tsx title="src/modules/auth/pages/LoginPage.tsx"
+import { InputText } from 'primereact/inputtext';
+import { FormAlertBanner, FormField, PasswordInput } from '@/components';
+import { useForm } from '@/hooks';
+import { buildAriaDescribedBy } from '@/utils';
+import { loginSchema } from '../schemas/authSchema';
+
+const form = useForm({
+  schema: loginSchema,
+  initialValues: { email: '', password: '', rememberMe: false },
+  onSubmit: async (values) => {
+    await authApi.login(values);
+  },
+});
+
+<form onSubmit={form.handleSubmit} noValidate className="space-y-5">
+  <FormAlertBanner message={form.submitError} />
+  <FormField id="login-email" label="Email" error={form.errors.email} required>
+    <InputText
+      id="login-email"
+      name="email"
+      value={form.values.email}
+      onChange={(e) => form.setValue('email', e.target.value)}
+      onBlur={() => form.handleBlur('email')}
+      invalid={Boolean(form.errors.email)}
+      aria-invalid={form.errors.email ? 'true' : 'false'}
+      aria-describedby={buildAriaDescribedBy('login-email', { hasError: Boolean(form.errors.email) })}
+    />
+  </FormField>
+</form>
+```
+
+---
+
 ## ⚙️ Variabel Lingkungan & Konfigurasi
 
 ```ini title=".env"

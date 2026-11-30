@@ -19,6 +19,7 @@ Kedua template frontend (`template-react` dan `template-vue`) dibangun di atas s
 | **Routing** | React Router v7 (`createBrowserRouter`) | Vue Router 4 (`createRouter`) |
 | **Enterprise HTTP Client** | Axios + Bearer Cookie Auto-Injection | Axios + Bearer Cookie Auto-Injection |
 | **Token Refresh Queue** | Concurrency-safe 401 buffer (`failedQueue`) | Concurrency-safe 401 buffer (`failedQueue`) |
+| **Form Validation & Schema** | `Zod v4` + Custom `useForm` + Server Error Bridge | `Zod v4` + Custom `useForm` + Server Error Bridge |
 | **Idempotency Protection** | Native Web Crypto UUID v4 + `useIdempotencyKey` | Native Web Crypto UUID v4 + `useIdempotencyKey` |
 | **Full-Duplex WebSocket** | `useWebSocket` (Heartbeat watchdog + Reconnect Jitter) | `useWebSocket` (Heartbeat watchdog + Reconnect Jitter) |
 | **Server-Sent Events (SSE)** | `useSSE` (`withCredentials: true` + Custom Events) | `useSSE` (`withCredentials: true` + Custom Events) |
@@ -83,6 +84,17 @@ Kedua template frontend menyediakan utilitas real-time *Native-First & Zero-Bloa
   - Dukungan transmisi session cookie HTTP-only lintas origin via `{ withCredentials: true }`.
   - Multi-channel event listeners via opsi array `events: ['order_status', 'system_alert']`.
   - SSR-safe guard yang aman dijalankan pada runtime hybrid (Next.js / Nuxt 3/4).
+
+---
+
+## 🛡️ Form Validation & Aksesibilitas (`Zod v4` + `useForm`)
+
+Kedua template frontend dilengkapi engine validasi deklaratif berbasis **Zod v4** (`src/utils/validation.ts`) yang dipadukan dengan `useForm` (React hook & Vue composable) serta komponen UI aksesibel (`FormField`, `PasswordInput`, `FormAlertBanner`):
+
+- **Schema-Driven Type Safety**: Memakai aturan Zod v4 terstandarisasi (`rules.email`, `rules.strongPassword`, `rules.requiredString`) dengan *static type inference* serta dukungan validasi silang (`.refine()`).
+- **UX Timing Modern (*Dirty + Blur then Input*)**: Tidak memunculkan error sebelum pengguna mengedit field lalu keluar (`blur`). Begitu error tampil, perbaikan input langsung menghilangkan error secara real-time saat mengetik.
+- **Aksesibilitas WCAG & Fokus Otomatis**: Otomatis menyinkronkan `aria-invalid`, menautkan `aria-describedby` hanya saat field invalid, dan mengarahkan keyboard focus ke field invalid pertama (`focusFirstInvalidField`) ketika submit gagal.
+- **Unified 5-Backend Error Bridge (`extractApiError`)**: Otomatis menormalisasi payload `VALIDATION_ERROR` & `CONFLICT` dari seluruh template backend (`Express`, `FastAPI`, `Go Fiber`, `Spring Boot`, dan `Rust Axum`) ke error per field.
 
 ---
 

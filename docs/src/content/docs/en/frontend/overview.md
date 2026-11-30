@@ -19,6 +19,7 @@ Both frontend templates (`template-react` and `template-vue`) are built upon a c
 | **Routing** | React Router v7 (`createBrowserRouter`) | Vue Router 4 (`createRouter`) |
 | **Enterprise HTTP Client** | Axios + Bearer Cookie Auto-Injection | Axios + Bearer Cookie Auto-Injection |
 | **Token Refresh Queue** | Concurrency-safe 401 buffer (`failedQueue`) | Concurrency-safe 401 buffer (`failedQueue`) |
+| **Form Validation & Schema** | `Zod v4` + Custom `useForm` + Server Error Bridge | `Zod v4` + Custom `useForm` + Server Error Bridge |
 | **Idempotency Protection** | Native Web Crypto UUID v4 + `useIdempotencyKey` | Native Web Crypto UUID v4 + `useIdempotencyKey` |
 | **Full-Duplex WebSocket** | `useWebSocket` (Heartbeat watchdog + Reconnect Jitter) | `useWebSocket` (Heartbeat watchdog + Reconnect Jitter) |
 | **Server-Sent Events (SSE)** | `useSSE` (`withCredentials: true` + Custom Events) | `useSSE` (`withCredentials: true` + Custom Events) |
@@ -83,6 +84,17 @@ Both frontend templates provide production-grade, *Native-First & Zero-Bloat* re
   - Cross-origin HTTP-only session cookie forwarding via `{ withCredentials: true }`.
   - Multi-channel event listeners via array configuration: `events: ['order_status', 'system_alert']`.
   - Fully SSR-safe execution preventing hydration mismatches in hybrid SSR environments (Next.js / Nuxt 3/4).
+
+---
+
+## 🛡️ Form Validation & Accessibility (`Zod v4` + `useForm`)
+
+Both frontend templates provide schema-driven form validation powered by **Zod v4** (`src/utils/validation.ts`), unified `useForm` hooks/composables, and accessible form controls (`FormField`, `PasswordInput`, `FormAlertBanner`):
+
+- **Schema-Driven Type Safety**: Reusable Zod v4 field builders (`rules.email`, `rules.strongPassword`, `rules.requiredString`) with full static inference and cross-field `.refine()` checks.
+- **Modern UX Timing (*Dirty + Blur then Input*)**: Defers errors until a user edits and blurs a field, and clears errors live on input as soon as corrected. Submit buttons remain clickable and focus is automatically routed to the first invalid control.
+- **Accessible ARIA Binding**: Synchronizes `aria-invalid`, appends error IDs into `aria-describedby` only while invalid, and provides non-color visual indicators alongside keyboard-accessible password unmask toggles.
+- **Unified 5-Backend Error Bridge (`extractApiError`)**: Automatically extracts server field errors from `Express`, `FastAPI`, `Go Fiber`, `Spring Boot`, and `Rust Axum` validation responses directly onto form fields.
 
 ---
 

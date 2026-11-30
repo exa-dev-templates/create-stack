@@ -566,6 +566,48 @@ const { status, isConnected, data } = useSSE<NotificationPayload>('http://localh
 
 ---
 
+## 📝 Form Validation (`Zod v4` + `useForm`)
+
+The Vue template pairs **Zod v4** with the `useForm` composable (`@/composables/useForm`) and accessible controls (`FormField`, `PasswordInput`, `FormAlertBanner` from `@/components`). Complete examples are implemented in `LoginPage`, `RegisterPage` (`/auth/register`), and `CreateUserDialog` (`UsersPage`).
+
+```vue title="src/modules/auth/pages/LoginPage.vue"
+<script setup lang="ts">
+import InputText from 'primevue/inputtext';
+import { FormAlertBanner, FormField } from '@/components';
+import { useForm } from '@/composables';
+import { buildAriaDescribedBy } from '@/utils';
+import { loginSchema } from '../schemas/authSchema';
+
+const { values, errors, submitError, handleInput, handleBlur, handleSubmit } = useForm({
+  schema: loginSchema,
+  initialValues: { email: '', password: '', rememberMe: false },
+  onSubmit: async (payload) => {
+    await authApi.login(payload);
+  },
+});
+</script>
+
+<template>
+  <form novalidate class="space-y-5" @submit.prevent="handleSubmit($event)">
+    <FormAlertBanner :message="submitError" />
+    <FormField id="login-email" label="Email" :error="errors.email" required>
+      <InputText
+        id="login-email"
+        v-model="values.email"
+        name="email"
+        :invalid="Boolean(errors.email)"
+        :aria-invalid="errors.email ? 'true' : 'false'"
+        :aria-describedby="buildAriaDescribedBy('login-email', { hasError: Boolean(errors.email) })"
+        @update:model-value="handleInput('email')"
+        @blur="handleBlur('email')"
+      />
+    </FormField>
+  </form>
+</template>
+```
+
+---
+
 ## ⚙️ Environment Variables & Configuration
 
 ```ini title=".env"
