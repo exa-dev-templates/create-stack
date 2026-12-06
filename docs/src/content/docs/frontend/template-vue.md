@@ -202,38 +202,33 @@ Sesuai standar IETF `draft-ietf-httpapi-idempotency-key-header` dan aturan [Idem
 - **Resiliensi Browser F5 / Refresh**: Dengan parameter `scope` (contoh: `'checkout-order'`), key disimpan di `sessionStorage` dengan TTL 30 menit sehingga user yang me-refresh halaman tidak akan membuat mutasi duplikat.
 - **Timeout & Retry-Safe**: Jika koneksi putus atau request timeout, key yang sama tetap dipertahankan saat tombol ditekan kembali. Key hanya otomatis diperbarui (`refreshKey()`) saat request sukses (HTTP 2xx).
 
-```vue title="Contoh Penggunaan useIdempotencyKey pada Form Checkout"
+```vue title="Contoh Penggunaan useIdempotencyKey + useAsyncAction pada Form Checkout"
 <script setup lang="ts">
-import { ref } from 'vue';
-import Button from 'primereact/button';
-import { useIdempotencyKey } from '@/composables/useIdempotencyKey';
 import api from '@/api/client';
+import { AppButton } from '@/components';
+import { useAsyncAction, useIdempotencyKey } from '@/composables';
 
-const loading = ref(false);
 const { key, execute } = useIdempotencyKey({ scope: 'checkout-order' });
-
-const handleCheckout = async () => {
-  loading.value = true;
-  try {
-    // execute() mempertahankan key jika error/timeout, dan otomatis merotasi key saat 2xx
-    await execute(async (activeKey) => {
-      return await api.post('/api/v1/orders', {
-        items: [{ id: 'item-1', qty: 2 }],
-      }, { idempotencyKey: activeKey });
-    });
-  } finally {
-    loading.value = false;
-  }
-};
+const { isLoading, execute: handleCheckout } = useAsyncAction(async () => {
+  // execute() mempertahankan key jika error/timeout, dan otomatis merotasi key saat 2xx
+  await execute(async (activeKey) => {
+    return await api.post(
+      '/api/v1/orders',
+      { items: [{ id: 'item-1', qty: 2 }] },
+      { idempotencyKey: activeKey },
+    );
+  });
+});
 </script>
 
 <template>
   <div class="p-4 border rounded">
     <p class="text-xs text-gray-500 mb-2">Active Key: {{ key }}</p>
-    <Button
+    <AppButton
       label="Bayar Sekarang"
+      loading-label="Memproses..."
       icon="pi pi-check"
-      :loading="loading"
+      :loading="isLoading"
       @click="handleCheckout"
     />
   </div>
@@ -390,23 +385,42 @@ export const usersApi = {
 
 ## 🎨 UI System: PrimeUI & Tailwind CSS v4
 
-### 1. Aura Theme Preset & CSS Layer Order
+### 1. Aura Indigo Preset & Tailwind v4 CSS Layer Order
 
-Integrasi PrimeVue menggunakan preset desain modern **Aura** dari `@primeuix/themes`. Urutan cascade layer CSS diatur secara eksplisit agar utility class Tailwind v4 selalu memiliki prioritas spesifisitas tertinggi:
+Integrasi PrimeVue 4 menggunakan preset **Aura** dari `@primeuix/themes` yang dikustomisasi ke palette primary **Indigo** via `definePreset`. Urutan cascade layer CSS diselaraskan dengan Tailwind CSS v4 (`properties, theme, base, primevue, components, utilities`) di `src/main.ts` maupun `src/style.css` agar Tailwind Preflight (`@layer base`) tidak menimpa komponen PrimeVue, sementara utility class Tailwind (`@layer utilities`) tetap memiliki prioritas tertinggi:
 
 ```typescript title="src/main.ts"
+import { definePreset } from '@primeuix/themes';
 import Aura from '@primeuix/themes/aura';
 import PrimeVue from 'primevue/config';
 import ToastService from 'primevue/toastservice';
 
+const appThemePreset = definePreset(Aura, {
+  semantic: {
+    primary: {
+      50: '{indigo.50}',
+      100: '{indigo.100}',
+      200: '{indigo.200}',
+      300: '{indigo.300}',
+      400: '{indigo.400}',
+      500: '{indigo.500}',
+      600: '{indigo.600}',
+      700: '{indigo.700}',
+      800: '{indigo.800}',
+      900: '{indigo.900}',
+      950: '{indigo.950}',
+    },
+  },
+});
+
 app.use(PrimeVue, {
   theme: {
-    preset: Aura,
+    preset: appThemePreset,
     options: {
       darkModeSelector: '.dark',
       cssLayer: {
         name: 'primevue',
-        order: 'tailwind-base, primevue, tailwind-utilities',
+        order: 'properties, theme, base, primevue, components, utilities',
       },
     },
   },
@@ -414,9 +428,15 @@ app.use(PrimeVue, {
 app.use(ToastService);
 ```
 
-### 2. Dark Mode Selector
+```css title="src/style.css"
+@layer properties, theme, base, primevue, components, utilities;
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+```
 
-Tema gelap (*Dark Mode*) dikendalikan menggunakan kelas CSS `.dark` pada elemen root document (`<html>`). Komponen PrimeVue (seperti `DataTable`, `Dialog`, `InputText`) secara instan bertransisi mengikuti skema warna dark mode.
+### 2. Dark Mode & `color-scheme` Sync
+
+Tema gelap (*Dark Mode*) diinisialisasi sejak root (`App.vue`) via composable `useDarkMode` dan dilengkapi tombol toggle di `TopNav.vue`. Kelas `.dark` pada `<html>` bekerja serempak dengan `@custom-variant dark` Tailwind v4, `darkModeSelector: '.dark'` PrimeVue, listener perubahan `prefers-color-scheme`, serta `color-scheme` native browser.
 
 ---
 
@@ -456,24 +476,28 @@ const dummyRows = Array.from({ length: 5 }, (_, i) => ({ id: String(i) }));
 </template>
 ```
 
-### 2. Button Spinner Interaktif (Pengecualian Spinner Muter)
+### 2. Button Spinner Interaktif (`AppButton` + `useAsyncAction`)
 
-✅ Spinner berputar **HANYA** diizinkan di dalam elemen tombol aksi (`<Button :loading="isSubmitting">`) saat aksi pengguna sedang diproses (Submit form, Hapus item, Simpan perubahan):
+✅ Spinner berputar **HANYA** diizinkan di dalam komponen `AppButton` (`@/components`) saat aksi pengguna sedang diproses (Submit form, Hapus item, Simpan perubahan). `AppButton` otomatis menggabungkan `disabled = Boolean(disabled || loading)`, menyetel `aria-busy`, dan memblokir `@click` saat loading aktif (mencegah bug `mergeProps` PrimeVue 4). Untuk aksi non-form, padukan dengan `useAsyncAction` untuk in-flight lock sinkron:
 
-```vue title="src/modules/auth/pages/LoginPage.vue"
+```vue title="Contoh AppButton + useAsyncAction"
 <script setup lang="ts">
-import Button from 'primevue/button';
-import { ref } from 'vue';
+import { AppButton } from '@/components';
+import { useAsyncAction } from '@/composables';
 
-const isSubmitting = ref(false);
+const { isLoading, execute: handleSave } = useAsyncAction(async () => {
+  // async mutation
+});
 </script>
 
 <template>
-  <Button 
-    type="submit" 
-    label="Sign in" 
-    :loading="isSubmitting" 
-    class="w-full bg-indigo-600 hover:bg-indigo-700 border-none mt-2" 
+  <AppButton
+    label="Save Changes"
+    loading-label="Saving..."
+    icon="pi pi-check"
+    :loading="isLoading"
+    class="bg-indigo-600 hover:bg-indigo-700 border-none"
+    @click="handleSave"
   />
 </template>
 ```
@@ -635,7 +659,7 @@ Composable `useForm` (`src/composables/useForm.ts`) memanfaatkan `reactive()` da
 | `handleInput(field)` / `setValue(field, val)` | Menandai field `dirty`, menghapus `submitError`, dan memvalidasi live saat error aktif |
 | `handleBlur(field)` | Memicu validasi **hanya jika field sudah `dirty` atau pernah di-submit** (*Dirty + Blur then Input* UX) |
 | `setFieldError` / `setErrors` / `validateForm` | Penetapan error manual atau validasi eksplisit seluruh form (`focusFirstInvalidField`) |
-| `handleSubmit(event)` | Validasi penuh -> jika gagal arahkan fokus ke input invalid pertama; jika lolos jalankan `onSubmit` |
+| `handleSubmit(event)` | Memiliki in-flight lock (`isSubmitting`), validasi penuh -> fokus input invalid pertama jika gagal, atau jalankan `onSubmit` |
 | `reset(nextValues?)` | Mereset seluruh `values`, `dirty`, `touched`, dan `errors` (berguna saat modal `Dialog` ditutup) |
 
 > **Strategi UX Modern (*Dirty + Blur then Input*)**: Pengguna tidak langsung diserbu pesan error hanya karena klik masuk dan keluar dari input kosong sebelum mengisinya. Namun, setelah user mengetik dan keluar (`blur`), atau setelah menekan Submit, error tampil dan langsung hilang begitu input diperbaiki.
@@ -667,9 +691,8 @@ Error non-field (contoh: `401 Unauthorized` / `INVALID_CREDENTIALS`) otomatis me
 
 ```vue title="src/modules/auth/pages/LoginPage.vue"
 <script setup lang="ts">
-import Button from 'primevue/button';
 import InputText from 'primevue/inputtext';
-import { FormAlertBanner, FormField, PasswordInput } from '@/components';
+import { AppButton, FormAlertBanner, FormField, PasswordInput } from '@/components';
 import { useForm, useIdempotencyKey } from '@/composables';
 import { buildAriaDescribedBy } from '@/utils';
 import { authApi } from '../api/authApi';
@@ -722,11 +745,11 @@ const { values, errors, isSubmitting, submitError, handleInput, handleBlur, hand
       />
     </FormField>
 
-    <Button
+    <AppButton
       type="submit"
-      :label="isSubmitting ? 'Signing in...' : 'Sign in'"
+      label="Sign in"
+      loading-label="Signing in..."
       :loading="isSubmitting"
-      :disabled="isSubmitting"
       class="w-full"
     />
   </form>

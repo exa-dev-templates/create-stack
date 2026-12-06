@@ -1,6 +1,6 @@
 ---
 title: React 19 Template
-description: Enterprise dashboard architecture, Axios interceptors, automated token refresh, Zustand state management, PrimeReact Aura, and Tailwind CSS v4
+description: Enterprise dashboard architecture, Axios interceptors, automated token refresh, Zustand state management, PrimeReact Lara Indigo, and Tailwind CSS v4
 ---
 
 The `template-react` template is an enterprise-grade SaaS dashboard starter kit built on **React 19** and **Vite**, engineered for high rendering performance, domain-driven modularity (*feature-driven modules*), resilient authentication handling via Axios interceptors, and strict adherence to monorepo design and code quality gates.
@@ -16,7 +16,7 @@ The `template-react` template is an enterprise-grade SaaS dashboard starter kit 
 | **Language & Compiler** | TypeScript 6 | Strict type-safety, path aliases (`@/*`), `tsc -b` (`~6.0`) |
 | **Styling Engine** | Tailwind CSS v4 | Zero-config CSS build via `@tailwindcss/vite` (`4.3+`) |
 | **Enterprise UI Kit** | PrimeReact 10 | DataTable, Dialog, Toast, Form Inputs, Button (`10.9+`) |
-| **UI Theme Preset** | Aura (`@primeuix/themes`) | Modern minimalist enterprise design with CSS cascade layers |
+| **UI Theme** | Lara Indigo (`primereact/resources/themes/lara-light-indigo`) | Official PrimeReact 10 theme layered in `@layer primereact` + dark mode tokens |
 | **State Management** | Zustand 5 | Atomic, zero-boilerplate store with isolated re-renders (`5.0+`) |
 | **Client Routing** | React Router v7 | Nested layouts, data loaders, protected route wrappers (`7.18+`) |
 | **HTTP Client** | Axios 1.21+ | Auto-refresh token on 401, concurrent request queue, global toast |
@@ -202,38 +202,34 @@ In compliance with IETF `draft-ietf-httpapi-idempotency-key-header` and the [Ide
 - **Browser Refresh (F5) Resilience**: When configured with a `scope` (e.g. `'checkout-order'`), keys persist in `sessionStorage` with a 30-minute TTL, ensuring accidental page reloads do not trigger duplicate mutations.
 - **Timeout & Retry Safety**: If network drops or timeouts occur, the active key is retained for subsequent retry clicks. The key only rotates (`refreshKey()`) upon a successful 2xx HTTP response.
 
-```tsx title="Example useIdempotencyKey in a Checkout Component"
-import React, { useState } from 'react';
-import { Button } from 'primereact/button';
-import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
+```tsx title="Example useIdempotencyKey + useAsyncAction in a Checkout Component"
+import React from 'react';
 import api from '@/api/client';
+import { AppButton } from '@/components';
+import { useAsyncAction, useIdempotencyKey } from '@/hooks';
 
 export const CheckoutForm: React.FC = () => {
-  const [loading, setLoading] = useState(false);
   const { key, execute } = useIdempotencyKey({ scope: 'checkout-order' });
-
-  const handleCheckout = async () => {
-    setLoading(true);
-    try {
-      // execute() retains key on failure/timeout, and rotates key upon 2xx success
-      await execute(async (activeKey) => {
-        return await api.post('/api/v1/orders', {
-          items: [{ id: 'item-1', qty: 2 }],
-        }, { idempotencyKey: activeKey });
-      });
-    } finally {
-      setLoading(false);
-    }
-  };
+  const { isLoading, execute: handleCheckout } = useAsyncAction(async () => {
+    // execute() retains key on failure/timeout, and rotates key upon 2xx success
+    await execute(async (activeKey) => {
+      return await api.post(
+        '/api/v1/orders',
+        { items: [{ id: 'item-1', qty: 2 }] },
+        { idempotencyKey: activeKey },
+      );
+    });
+  });
 
   return (
     <div className="p-4 border rounded">
       <p className="text-xs text-gray-500 mb-2">Active Key: {key}</p>
-      <Button
+      <AppButton
         label="Pay Now"
+        loadingLabel="Processing..."
         icon="pi pi-check"
-        loading={loading}
-        onClick={handleCheckout}
+        loading={isLoading}
+        onClick={() => void handleCheckout()}
       />
     </div>
   );
@@ -385,35 +381,31 @@ export const usersApi = {
 
 ## 🎨 UI System: PrimeUI & Tailwind CSS v4
 
-### 1. Aura Theme Preset & CSS Layer Order
+### 1. Lara Indigo Theme & Tailwind v4 CSS Layer Order
 
-PrimeReact integrates the modern **Aura** preset from `@primeuix/themes`. Cascade layer orders are configured so that Tailwind v4 utilities retain highest precedence:
+PrimeReact 10 loads the official **`lara-light-indigo`** stylesheet (`primereact/resources/themes/lara-light-indigo/theme.css`), whose component rules live inside `@layer primereact`. The cascade layer order is declared upfront in `src/index.css` so Tailwind Preflight (`@layer base`) never resets PrimeReact components while Tailwind utilities (`@layer utilities`) retain highest precedence:
+
+```css title="src/index.css"
+@layer properties, theme, base, primereact, components, utilities;
+@import "tailwindcss";
+@import "primereact/resources/themes/lara-light-indigo/theme.css";
+@custom-variant dark (&:where(.dark, .dark *));
+```
 
 ```tsx title="src/main.tsx"
-import Aura from '@primeuix/themes/aura';
+import 'primeicons/primeicons.css';
+import './index.css';
+
 import { PrimeReactProvider } from 'primereact/api';
 
-<PrimeReactProvider
-  value={{
-    theme: {
-      preset: Aura,
-      options: {
-        darkModeSelector: '.dark',
-        cssLayer: {
-          name: 'primereact',
-          order: 'tailwind-base, primereact, tailwind-utilities',
-        },
-      },
-    },
-  }}
->
+<PrimeReactProvider value={{ ripple: true }}>
   <RouterProvider router={router} />
 </PrimeReactProvider>
 ```
 
-### 2. Dark Mode Selector
+### 2. Dark Mode & `color-scheme` Sync
 
-Dark mode is driven by the `.dark` class on the root `<html>` element. All PrimeReact components (such as `DataTable`, `Dialog`, and `InputText`) adapt color schemes dynamically.
+Dark mode is initialized at the root (`App.tsx`) via `useDarkMode` with a theme toggle in `TopNav.tsx`. Toggling `.dark` on `<html>` coordinates Tailwind v4's `@custom-variant dark`, PrimeReact dark surface overrides inside `@layer primereact`, system `prefers-color-scheme` listeners, and native browser `color-scheme`.
 
 ---
 
@@ -446,19 +438,28 @@ export const UserTableSkeleton = () => {
 };
 ```
 
-### 2. Interactive Button Spinners (Only Allowed Spinner)
+### 2. Interactive Button Spinners (`AppButton` + `useAsyncAction`)
 
-✅ Circular spinners are permitted **EXCLUSIVELY** inside `<Button loading={isSubmitting}>` while processing an interactive user mutation (Form submit, Save, Delete):
+✅ Circular spinners are permitted **EXCLUSIVELY** inside `AppButton` (`@/components`) while processing an interactive user mutation (Form submit, Save, Delete). `AppButton` automatically combines `disabled = Boolean(disabled || loading)`, sets `aria-busy`, and blocks `onClick` while loading. Pair non-form action buttons with `useAsyncAction` for a synchronous in-flight ref lock:
 
-```tsx title="src/modules/auth/pages/LoginPage.tsx"
-import { Button } from 'primereact/button';
+```tsx title="AppButton + useAsyncAction Example"
+import { AppButton } from '@/components';
+import { useAsyncAction } from '@/hooks';
 
-<Button 
-  type="submit" 
-  label="Sign in" 
-  loading={isSubmitting} 
-  className="w-full bg-indigo-600 hover:bg-indigo-700 border-none mt-2" 
-/>
+export function SaveAction({ onSave }: { onSave: () => Promise<void> }) {
+  const { isLoading, execute } = useAsyncAction(onSave);
+
+  return (
+    <AppButton
+      label="Save Changes"
+      loadingLabel="Saving..."
+      icon="pi pi-check"
+      loading={isLoading}
+      className="bg-indigo-600 hover:bg-indigo-700 border-none"
+      onClick={() => void execute()}
+    />
+  );
+}
 ```
 
 ---
@@ -625,7 +626,7 @@ The `useForm` hook (`src/hooks/useForm.ts`) orchestrates form state and validati
 | `setValue(field, value)` | Updates field value, marks `dirty`, clears `submitError`, and re-validates live if errors are active |
 | `handleBlur(field)` | Triggers validation **only if field is already `dirty` or form was submitted** (*Dirty + Blur then Input* UX) |
 | `setFieldError` / `setErrors` / `validateForm` | Programmatic error assignment and full validation with `focusFirstInvalidField` |
-| `handleSubmit(event)` | Validates full schema -> focuses first invalid input on failure, or runs `onSubmit` on pass |
+| `handleSubmit(event)` | Guards against concurrent in-flight submits via `isSubmittingRef`, validates full schema -> focuses first invalid input on failure, or runs `onSubmit` |
 | `reset(nextValues?)` | Resets `values`, `dirty`, `touched`, and `errors` back to initial state (e.g. closing modals) |
 
 > **Modern UX Timing (*Dirty + Blur then Input*)**: Users are never nagged with premature error states when tabbing through untouched fields. Once a field is edited and blurred—or once Submit is pressed—errors appear and clear live on subsequent corrective keystrokes.
@@ -656,9 +657,8 @@ Non-field errors (e.g. `401 Unauthorized` / `INVALID_CREDENTIALS`) automatically
 ### 5. Complete Implementation Example (`LoginPage.tsx`)
 
 ```tsx title="src/modules/auth/pages/LoginPage.tsx"
-import { Button } from 'primereact/button';
 import { InputText } from 'primereact/inputtext';
-import { FormAlertBanner, FormField, PasswordInput } from '@/components';
+import { AppButton, FormAlertBanner, FormField, PasswordInput } from '@/components';
 import { useForm, useIdempotencyKey } from '@/hooks';
 import { buildAriaDescribedBy } from '@/utils';
 import { authApi } from '../api/authApi';
@@ -713,11 +713,11 @@ export default function LoginPage() {
         />
       </FormField>
 
-      <Button
+      <AppButton
         type="submit"
-        label={form.isSubmitting ? 'Signing in...' : 'Sign in'}
+        label="Sign in"
+        loadingLabel="Signing in..."
         loading={form.isSubmitting}
-        disabled={form.isSubmitting}
         className="w-full"
       />
     </form>

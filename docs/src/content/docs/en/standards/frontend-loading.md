@@ -28,6 +28,15 @@ Every asynchronous data state must render **Skeleton Loaders** mirroring the str
 
 ---
 
-## ✅ The Action Button Exception
+## ✅ The Action Button Exception (`AppButton` + In-Flight Guard)
 
-A spinner is permitted **ONLY** inside an active `<Button loading={isSubmitting} />` while a user-triggered action (Submit, Save, Delete) is actively in-flight.
+A spinner is permitted **ONLY** inside an interactive action button while a user-triggered mutation (Submit, Save, Update, Delete) is actively in-flight.
+
+To deterministically prevent duplicate clicks and double submissions:
+1. **Use the `AppButton` Wrapper (`@/components`)**:
+   - **Vue**: `<AppButton label="Save" loading-label="Saving..." :loading="isSubmitting" @click="handleSave" />`
+   - **React**: `<AppButton label="Save" loadingLabel="Saving..." loading={isSubmitting} onClick={handleSave} />`
+   - `AppButton` automatically combines `disabled = Boolean(disabled || loading)`, sets `aria-busy` & `aria-disabled`, and blocks `@click`/`onClick` in JavaScript while loading (preventing the PrimeVue 4 `mergeProps` bug where `:disabled="false"` overrides `:loading="true"`).
+2. **Enforce a Synchronous In-Flight Handler Lock**:
+   - Use `useForm` for forms (includes a built-in re-entrancy guard against repeated `Enter` submissions while in-flight).
+   - Use `useAsyncAction` (`@/composables` in Vue / `@/hooks` in React) for non-form action buttons so rapid double-clicks within the same frame cannot fire concurrent requests.

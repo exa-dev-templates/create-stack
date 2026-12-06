@@ -27,7 +27,7 @@ Repositori ini adalah kumpulan template arsitektur standar untuk backend (Expres
 ### D. Frontend Loading State & Skeleton (Rules: `.agents/rules/frontend-loading.md` | Skill: `frontend-loading-skeleton`)
 - **WAJIB SKELETON**: Setiap pemuatan data asinkron (fetch API, list, tabel `DataTable`, card grid, detail profil) wajib menampilkan **Skeleton loader**.
 - ❌ **DILARANG LOADING MUTER**: Dilarang menggunakan circular spinner / spinner berputar untuk memuat konten halaman, tabel, atau list.
-- ✅ **KECUALI BUTTON**: Spinner berputar HANYA diizinkan pada komponen **Button** saat tombol aksi (Submit, Simpan, Hapus) sedang memproses request.
+- ✅ **KECUALI BUTTON**: Spinner berputar HANYA diizinkan pada komponen **Button** saat tombol aksi (Submit, Simpan, Hapus) sedang memproses request. Wajib gunakan wrapper `AppButton` (`@/components`) + in-flight guard (`useForm` / `useAsyncAction`) agar tombol otomatis `disabled`, memblokir `@click`/`onClick` saat loading, dan mencegah double submission.
 
 ### E. Keamanan Dependensi & Larangan Dependensi Sembarangan (Rules: `.agents/rules/package-security.md`)
 - ❌ **DILARANG SEMBARANGAN MENAMBAH DEPS**: Wajib prinsip **Native-First & Zero-Bloat**. Dilarang menginstal library luar untuk utilitas sepele yang bisa dibuat dengan < 30 baris kode standar bawaan bahasa/runtime (hindari micro-packages seperti `is-odd`, `left-pad`, serta bloatware seperti `moment.js` atau full `lodash`).

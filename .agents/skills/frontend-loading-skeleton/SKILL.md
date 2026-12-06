@@ -28,14 +28,15 @@ Panduan standar penanganan status pemuatan (*loading states*) di seluruh aplikas
 
 ### C. Pengecualian Resmi: HANYA untuk Tombol Interaktif ("Kecuali Button")
 - ✅ Spinner / icon loading berputar **HANYA DIPERBOLEHKAN** di dalam **Button** saat tombol tersebut sedang mengeksekusi aksi mutasi/asinkron (misal: Submit Form, Simpan Data, Hapus Data, Kirim Email, Login):
-  - Menggunakan prop `loading` bawaan tombol (misal: PrimeReact/PrimeVue `<Button :loading="isSubmitting" />` atau `<Button loading={isSubmitting} />`).
-  - Selalu pastikan tombol otomatis dalam keadaan `disabled` saat loading untuk mencegah *double submit*.
+  - **WAJIB menggunakan `AppButton` dari `@/components`** (`<AppButton :loading="isSubmitting" />` di Vue atau `<AppButton loading={isSubmitting} />` di React).
+  - `AppButton` otomatis menggabungkan `disabled = Boolean(disabled || loading)`, memblokir `@click`/`onClick` selama `loading` aktif (mengatasi bug `mergeProps` PrimeVue 4 saat `:disabled="false"` menimpa `:loading="true"`), dan menyetel `aria-busy`.
+  - Selalu lindungi handler asinkron dengan in-flight lock sinkron (`useForm` untuk form, atau `useAsyncAction` untuk tombol aksi non-form) agar *rapid double-click* atau tekan `Enter` berulang tidak pernah mengirim request ganda.
 
 ---
 
 ## 2. Pola Implementasi di React (`template-react`)
 
-Template React menggunakan **PrimeReact** (dengan unstyled mode / tema Aura) dan **Tailwind CSS v4**.
+Template React menggunakan **PrimeReact** (`lara-light-indigo` dengan `@layer primereact`) dan **Tailwind CSS v4**.
 
 ### A. Skeleton pada Tabel / List Data (DataTable)
 Saat `isLoading` bernilai `true`, render baris skeleton yang proporsional dengan kolom tabel:
@@ -120,27 +121,25 @@ export function SimpleListSkeleton() {
 ```
 
 ### D. Tombol Aksi (Pengecualian: Boleh Menggunakan Spinner)
-Spinner HANYA diizinkan di dalam elemen `<Button>`:
+Spinner HANYA diizinkan di dalam elemen `AppButton` (`@/components`). Gunakan `useAsyncAction` (non-form) atau `useForm` (form) agar handler memiliki in-flight lock sinkron:
 ```tsx
-import { Button } from 'primereact/button';
+import { AppButton } from '@/components'
+import { useAsyncAction } from '@/hooks'
 
-export function ActionForm() {
-  const [isSubmitting, setIsSubmitting] = useState(false);
+export function ActionToolbar({ onSave }: { onSave: () => Promise<void> }) {
+  const { isLoading, execute: handleSave } = useAsyncAction(onSave)
 
   return (
-    <form onSubmit={handleSubmit}>
-      {/* ... form fields ... */}
-      
-      {/* ✅ BENAR: Spinner muter di tombol aksi diizinkan */}
-      <Button 
-        type="submit" 
-        label={isSubmitting ? 'Saving...' : 'Save Changes'} 
-        icon="pi pi-check" 
-        loading={isSubmitting} 
-        disabled={isSubmitting} 
-      />
-    </form>
-  );
+    /* ✅ BENAR: Spinner muter di AppButton + auto disabled + click guard + in-flight lock */
+    <AppButton
+      type="button"
+      label="Save Changes"
+      loadingLabel="Saving..."
+      icon="pi pi-check"
+      loading={isLoading}
+      onClick={() => void handleSave()}
+    />
+  )
 }
 ```
 
@@ -213,28 +212,21 @@ onMounted(async () => {
 ### B. Tombol Aksi di Vue (Pengecualian: Boleh Menggunakan Spinner)
 ```vue
 <script setup lang="ts">
-import { ref } from 'vue'
-import Button from 'primevue/button'
+import { AppButton } from '@/components'
+import { useAsyncAction } from '@/composables'
 
-const isSubmitting = ref(false)
-
-const handleSave = async () => {
-  isSubmitting.value = true
-  try {
-    // async action
-  } finally {
-    isSubmitting.value = false
-  }
-}
+const { isLoading: isSubmitting, execute: handleSave } = useAsyncAction(async () => {
+  // async action (synchronous in-flight lock prevents duplicate triggers)
+})
 </script>
 
 <template>
-  <!-- ✅ BENAR: Spinner muter diizinkan hanya pada Button -->
-  <Button
+  <!-- ✅ BENAR: AppButton otomatis disabled + blokir @click saat loading -->
+  <AppButton
     label="Simpan Data"
+    loading-label="Menyimpan..."
     icon="pi pi-check"
     :loading="isSubmitting"
-    :disabled="isSubmitting"
     @click="handleSave"
   />
 </template>
@@ -249,7 +241,7 @@ const handleSave = async () => {
 | **Fetch List / Table** | Menampilkan `<ProgressSpinner />` di tengah tabel atau layar kosong. | Menampilkan 3-5 baris `Skeleton` yang bentuknya proporsional dengan kolom tabel. |
 | **Fetch Detail Page** | Full-screen overlay spinner atau spinner muter di tengah card. | Menampilkan avatar skeleton, text line skeletons, dan action skeleton. |
 | **Dashboard Widgets** | Kotak putih kosong dengan spinner muter kecil di tengah. | Menampilkan card skeleton dengan `animate-pulse` atau Prime `Skeleton`. |
-| **Form Action (Submit / Save / Delete)** | Tidak menampilkan feedback visual / teks statis tanpa indikator. | **Gunakan tombol dengan `:loading="true"` / `loading={true}`** (spinner muter kecil di dalam tombol diperbolehkan!). |
+| **Form Action (Submit / Save / Delete)** | Tidak menampilkan feedback visual / teks statis tanpa indikator, atau memakai raw `<Button :loading="isLoading" :disabled="otherCond" />` tanpa guard klik. | **Gunakan `<AppButton>` dari `@/components` dengan `:loading` / `loading` + `useForm` atau `useAsyncAction`** (spinner muter di dalam tombol + click guard + in-flight lock!). |
 
 ---
 
@@ -259,5 +251,5 @@ Sebelum menandai fitur atau halaman frontend selesai:
 1. [ ] Apakah semua state asinkron / fetch API data memiliki penanganan loading dengan **Skeleton**?
 2. [ ] Apakah TIDAK ADA pemakaian spinner muter (`ProgressSpinner`, `pi-spin`, dsb.) untuk konten tabel, list, atau halaman?
 3. [ ] Apakah spinner muter HANYA digunakan di dalam komponen **Button** yang sedang dieksekusi?
-4. [ ] Apakah tombol dalam keadaan `disabled` saat loading berlangsung?
+4. [ ] Apakah tombol aksi menggunakan `AppButton` (`@/components`) dengan in-flight guard (`useForm` / `useAsyncAction`) sehingga tidak bisa diklik/disubmit ganda saat loading?
 5. [ ] `npm run lint` dan `npm run build` berhasil tanpa error.

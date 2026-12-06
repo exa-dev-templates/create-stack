@@ -14,7 +14,7 @@ Both frontend templates (`template-react` and `template-vue`) are built upon a c
 | **Framework & Version** | React 19 + TypeScript (Strict) | Vue 3 (`<script setup lang="ts">`) |
 | **Build Tooling** | Vite 8 + `@vitejs/plugin-react` | Vite 8 + `@vitejs/plugin-vue` |
 | **CSS Engine** | Tailwind CSS v4 (`@tailwindcss/vite`) | Tailwind CSS v4 (`@tailwindcss/vite`) |
-| **UI Components** | PrimeReact (Aura Theme Preset) | PrimeVue (Aura Theme Preset) |
+| **UI Components** | PrimeReact 10 (`lara-light-indigo` + `@layer primereact`) | PrimeVue 4 (Aura Indigo Preset + `@layer primevue`) |
 | **State Management** | Zustand 5 | Pinia 3 (Setup Stores Pattern) |
 | **Routing** | React Router v7 (`createBrowserRouter`) | Vue Router 5 (`createRouter`) |
 | **Enterprise HTTP Client** | Axios + Bearer Cookie Auto-Injection | Axios + Bearer Cookie Auto-Injection |
@@ -23,6 +23,7 @@ Both frontend templates (`template-react` and `template-vue`) are built upon a c
 | **Idempotency Protection** | Native Web Crypto UUID v4 + `useIdempotencyKey` | Native Web Crypto UUID v4 + `useIdempotencyKey` |
 | **Full-Duplex WebSocket** | `useWebSocket` (Heartbeat watchdog + Reconnect Jitter) | `useWebSocket` (Heartbeat watchdog + Reconnect Jitter) |
 | **Server-Sent Events (SSE)** | `useSSE` (`withCredentials: true` + Custom Events) | `useSSE` (`withCredentials: true` + Custom Events) |
+| **Safe Action Buttons** | `AppButton` + `useAsyncAction` + `useForm` lock | `AppButton` + `useAsyncAction` + `useForm` lock |
 | **Loading Policy** | Mandatory Skeleton Loader (Zero Spinner Policy) | Mandatory Skeleton Loader (Zero Spinner Policy) |
 
 ---
@@ -37,9 +38,10 @@ src/
 ├── assets/          # Static assets (images, fonts, global CSS)
 ├── components/      # Global & reusable UI components (ErrorBoundary, ToastProvider)
 │   ├── form/        # Accessible form primitives (FormField, PasswordInput, FormAlertBanner)
-│   └── layout/      # Sidebar, Header, Breadcrumbs
-├── hooks/           # (React) Custom hooks (useForm, useWebSocket, useSSE, useIdempotencyKey, useDarkMode)
-├── composables/     # (Vue) Composables (useForm, useWebSocket, useSSE, useIdempotencyKey, useDarkMode)
+│   ├── layout/      # Sidebar, Header, Breadcrumbs
+│   └── ui/          # Shared UI primitives (AppButton with click & loading guard)
+├── hooks/           # (React) Custom hooks (useForm, useAsyncAction, useWebSocket, useSSE, useIdempotencyKey, useDarkMode)
+├── composables/     # (Vue) Composables (useForm, useAsyncAction, useWebSocket, useSSE, useIdempotencyKey, useDarkMode)
 ├── layouts/         # Layout shells (DashboardLayout, AuthLayout)
 ├── modules/         # Encapsulated feature modules per business domain
 │   ├── auth/        # Login, Register, schemas (Zod v4), auth store, types, API
@@ -101,10 +103,12 @@ Both frontend templates provide schema-driven form validation powered by **Zod v
 
 ## 🎨 Design System & Styling
 
-- **Tailwind CSS v4**: Zero-config CSS build via `@tailwindcss/vite` with instant HMR compilation.
-- **Prime UI (Aura Theme)**: PrimeReact / PrimeVue powered by `@primeuix/themes/aura`, delivering enterprise-grade components (DataTable, Dialog, Toast, Form Inputs).
-- **CSS Cascade Layer Order**: Strictly configured so Tailwind utilities take precedence over Prime UI defaults (`order: 'tailwind-base, primereact/primevue, tailwind-utilities'`).
-- **Dark Mode Support**: Native dark mode activation via `.dark` class targeting the root `<html>` element.
+- **Tailwind CSS v4**: Zero-config CSS build via `@tailwindcss/vite` with `@custom-variant dark (&:where(.dark, .dark *));` so `dark:` utilities stay synchronized with the `.dark` class.
+- **Prime UI Theming**:
+  - `template-vue`: PrimeVue 4 with the **Aura** preset (`@primeuix/themes/aura`) customized to an **Indigo** primary palette via `definePreset`.
+  - `template-react`: PrimeReact 10 using the official **`lara-light-indigo`** stylesheet (`primereact/resources/themes/lara-light-indigo/theme.css`) paired with dark mode surface tokens inside `@layer primereact`.
+- **Tailwind v4 CSS Cascade Layer Order**: Explicitly declared upfront (`@layer properties, theme, base, primevue/primereact, components, utilities;`) so Tailwind Preflight (`@layer base`) never resets Prime UI component styles while Tailwind utilities (`@layer utilities`) still override defaults cleanly.
+- **Dark Mode Support**: Initialized via `useDarkMode` with a `TopNav` theme toggle, root `<html>` `.dark` class, `prefers-color-scheme` change listener, and native `color-scheme` support.
 
 ---
 
@@ -114,4 +118,4 @@ Enforcing monorepo standards (`frontend-loading.md`):
 
 - ❌ **STRICTLY FORBIDDEN**: Using circular spinners ("loading muter") for page transitions, profile cards, or data tables.
 - ✅ **MANDATORY SKELETON**: Every asynchronous data fetch must display geometrically proportional **Skeleton Placeholders**.
-- ✅ **Button Spinner Exception**: Circular spinners are permitted **EXCLUSIVELY** within `<Button loading={...}>` components during active user actions (Submit, Save, Delete).
+- ✅ **Button Spinner Exception (`AppButton` + In-Flight Guard)**: Circular spinners are permitted **EXCLUSIVELY** within `AppButton` (`@/components`) during active user actions (Submit, Save, Delete), combined with `useForm` or `useAsyncAction` so loading buttons automatically disable and block duplicate clicks/submissions.

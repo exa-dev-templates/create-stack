@@ -14,7 +14,7 @@ Kedua template frontend (`template-react` dan `template-vue`) dibangun di atas s
 | **Framework & Versi** | React 19 + TypeScript (Strict) | Vue 3 (`<script setup lang="ts">`) |
 | **Build Tooling** | Vite 8 + `@vitejs/plugin-react` | Vite 8 + `@vitejs/plugin-vue` |
 | **CSS Engine** | Tailwind CSS v4 (`@tailwindcss/vite`) | Tailwind CSS v4 (`@tailwindcss/vite`) |
-| **UI Components** | PrimeReact (Aura Theme Preset) | PrimeVue (Aura Theme Preset) |
+| **UI Components** | PrimeReact 10 (`lara-light-indigo` + `@layer primereact`) | PrimeVue 4 (Aura Indigo Preset + `@layer primevue`) |
 | **State Management** | Zustand 5 | Pinia 3 (Setup Stores Pattern) |
 | **Routing** | React Router v7 (`createBrowserRouter`) | Vue Router 5 (`createRouter`) |
 | **Enterprise HTTP Client** | Axios + Bearer Cookie Auto-Injection | Axios + Bearer Cookie Auto-Injection |
@@ -23,6 +23,7 @@ Kedua template frontend (`template-react` dan `template-vue`) dibangun di atas s
 | **Idempotency Protection** | Native Web Crypto UUID v4 + `useIdempotencyKey` | Native Web Crypto UUID v4 + `useIdempotencyKey` |
 | **Full-Duplex WebSocket** | `useWebSocket` (Heartbeat watchdog + Reconnect Jitter) | `useWebSocket` (Heartbeat watchdog + Reconnect Jitter) |
 | **Server-Sent Events (SSE)** | `useSSE` (`withCredentials: true` + Custom Events) | `useSSE` (`withCredentials: true` + Custom Events) |
+| **Safe Action Buttons** | `AppButton` + `useAsyncAction` + `useForm` lock | `AppButton` + `useAsyncAction` + `useForm` lock |
 | **Loading Policy** | Skeleton Loader Wajib (Dilarang Loading Muter) | Skeleton Loader Wajib (Dilarang Loading Muter) |
 
 ---
@@ -37,9 +38,10 @@ src/
 ├── assets/          # Static assets (gambar, font, global CSS)
 ├── components/      # UI components global & reusable (ErrorBoundary, ToastProvider)
 │   ├── form/        # Komponen form aksesibel (FormField, PasswordInput, FormAlertBanner)
-│   └── layout/      # Sidebar, Header, Breadcrumbs
-├── hooks/           # (React) Custom hooks (useForm, useWebSocket, useSSE, useIdempotencyKey, useDarkMode)
-├── composables/     # (Vue) Composables (useForm, useWebSocket, useSSE, useIdempotencyKey, useDarkMode)
+│   ├── layout/      # Sidebar, Header, Breadcrumbs
+│   └── ui/          # Shared UI primitives (AppButton dengan click & loading guard)
+├── hooks/           # (React) Custom hooks (useForm, useAsyncAction, useWebSocket, useSSE, useIdempotencyKey, useDarkMode)
+├── composables/     # (Vue) Composables (useForm, useAsyncAction, useWebSocket, useSSE, useIdempotencyKey, useDarkMode)
 ├── layouts/         # Wrapper tata letak halaman (DashboardLayout, AuthLayout)
 ├── modules/         # Feature modules terisolasi per domain bisnis
 │   ├── auth/        # Login, Register, schemas (Zod v4), auth store, types, API
@@ -101,10 +103,12 @@ Kedua template frontend dilengkapi engine validasi deklaratif berbasis **Zod v4*
 
 ## 🎨 Design System & Styling
 
-- **Tailwind CSS v4**: Utility-first CSS engine terbaru dengan performa compile instan via `@tailwindcss/vite`.
-- **Prime UI (Aura Theme)**: PrimeReact / PrimeVue dijalankan dalam mode modern *Aura Theme* (`@primeuix/themes/aura`), memberikan komponen enterprise (DataTable, Dialog, Toast, Form Inputs) yang elegan dan responsif.
-- **CSS Cascade Layer Order**: Diatur agar utility class Tailwind v4 selalu meng-override styling komponen Prime UI (`order: 'tailwind-base, primereact/primevue, tailwind-utilities'`).
-- **Dark Mode Support**: Terintegrasi langsung dengan toggle tema dan kelas `.dark`.
+- **Tailwind CSS v4**: Utility-first CSS engine terbaru dengan performa compile instan via `@tailwindcss/vite` serta `@custom-variant dark (&:where(.dark, .dark *));` agar varian `dark:` selalu sinkron dengan kelas `.dark`.
+- **Prime UI Theme**:
+  - `template-vue`: PrimeVue 4 dengan preset **Aura** (`@primeuix/themes/aura`) yang dikustomisasi ke palette primary **Indigo** via `definePreset`.
+  - `template-react`: PrimeReact 10 dengan tema resmi **`lara-light-indigo`** (`primereact/resources/themes/lara-light-indigo/theme.css`) + token surface dark mode di `@layer primereact`.
+- **Tailwind v4 CSS Cascade Layer Order**: Urutan layer dideklarasikan eksplisit (`@layer properties, theme, base, primevue/primereact, components, utilities;`) sehingga Tailwind Preflight (`@layer base`) tidak menimpa styling Prime UI, sementara utility Tailwind (`@layer utilities`) tetap bisa meng-override komponen Prime UI.
+- **Dark Mode Support**: Terintegrasi dengan `useDarkMode`, toggle tema di `TopNav`, kelas `.dark` pada `<html>`, sinkronisasi `prefers-color-scheme`, serta `color-scheme` native browser.
 
 ---
 
@@ -114,4 +118,4 @@ Sesuai aturan monorepo (`frontend-loading.md`):
 
 - ❌ **DILARANG KERAS**: Menggunakan spinner berputar (*circular spinner / loading muter*) untuk memuat konten halaman, kartu profil, atau tabel data.
 - ✅ **WAJIB SKELETON**: Setiap proses fetching data asinkron wajib menampilkan **Skeleton Placeholder** yang merefleksikan bentuk layout konten asli.
-- ✅ **Pengecualian Spinner**: Spinner berputar **HANYA** diizinkan di dalam elemen `<Button loading={...}>` saat aksi pengguna (Submit, Simpan, Hapus) sedang berlangsung.
+- ✅ **Pengecualian Spinner (`AppButton` + In-Flight Guard)**: Spinner berputar **HANYA** diizinkan di dalam komponen `AppButton` (`@/components`) saat aksi pengguna (Submit, Simpan, Hapus) sedang berlangsung, dipadukan dengan `useForm` atau `useAsyncAction` agar tombol otomatis `disabled` dan tidak bisa diklik ganda.

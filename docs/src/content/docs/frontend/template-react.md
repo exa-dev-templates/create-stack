@@ -1,6 +1,6 @@
 ---
 title: React 19 Template
-description: Arsitektur dashboard enterprise, Axios interceptors, auto token refresh, Zustand state management, PrimeReact Aura, dan Tailwind CSS v4
+description: Arsitektur dashboard enterprise, Axios interceptors, auto token refresh, Zustand state management, PrimeReact Lara Indigo, dan Tailwind CSS v4
 ---
 
 Template `template-react` adalah starter kit dashboard SaaS enterprise berbasis **React 19** dan **Vite**, dirancang untuk performa rendering tinggi, modularitas berbasis domain (*feature-driven modules*), manajemen autentikasi tangguh dengan Axios interceptor, serta kepatuhan penuh terhadap standar desain dan kualitas monorepo.
@@ -16,7 +16,7 @@ Template `template-react` adalah starter kit dashboard SaaS enterprise berbasis 
 | **Bahasa & Compiler** | TypeScript 6 | Strict type-safety, path aliases (`@/*`), `tsc -b` (`~6.0`) |
 | **Styling Engine** | Tailwind CSS v4 | Zero-config CSS build via `@tailwindcss/vite` (`4.3+`) |
 | **Enterprise UI Kit** | PrimeReact 10 | DataTable, Dialog, Toast, Form Inputs, Button (`10.9+`) |
-| **UI Theme Preset** | Aura (`@primeuix/themes`) | Desain minimalis enterprise modern dengan CSS cascade layers |
+| **UI Theme** | Lara Indigo (`primereact/resources/themes/lara-light-indigo`) | Tema resmi PrimeReact 10 di `@layer primereact` + dark mode tokens |
 | **State Management** | Zustand 5 | Atomic, zero-boilerplate store dengan mutasi minimalis (`5.0+`) |
 | **Client Routing** | React Router v7 | Nested layouts, data loaders, protected route wrappers (`7.18+`) |
 | **HTTP Client** | Axios 1.21+ | Auto-refresh token 401, concurrent request queue, global toast |
@@ -203,38 +203,34 @@ Sesuai standar IETF `draft-ietf-httpapi-idempotency-key-header` dan aturan [Idem
 - **Resiliensi Browser F5 / Refresh**: Dengan parameter `scope` (contoh: `'checkout-order'`), key disimpan di `sessionStorage` dengan TTL 30 menit sehingga user yang me-refresh halaman tidak akan membuat mutasi duplikat.
 - **Timeout & Retry-Safe**: Jika koneksi putus atau request timeout, key yang sama tetap dipertahankan saat tombol ditekan kembali. Key hanya otomatis diperbarui (`refreshKey()`) saat request sukses (HTTP 2xx).
 
-```tsx title="Contoh Penggunaan useIdempotencyKey pada Form Checkout"
-import React, { useState } from 'react';
-import { Button } from 'primereact/button';
-import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
+```tsx title="Contoh Penggunaan useIdempotencyKey + useAsyncAction pada Form Checkout"
+import React from 'react';
 import api from '@/api/client';
+import { AppButton } from '@/components';
+import { useAsyncAction, useIdempotencyKey } from '@/hooks';
 
 export const CheckoutForm: React.FC = () => {
-  const [loading, setLoading] = useState(false);
   const { key, execute } = useIdempotencyKey({ scope: 'checkout-order' });
-
-  const handleCheckout = async () => {
-    setLoading(true);
-    try {
-      // execute() mempertahankan key jika error/timeout, dan otomatis merotasi key saat 2xx
-      await execute(async (activeKey) => {
-        return await api.post('/api/v1/orders', {
-          items: [{ id: 'item-1', qty: 2 }],
-        }, { idempotencyKey: activeKey });
-      });
-    } finally {
-      setLoading(false);
-    }
-  };
+  const { isLoading, execute: handleCheckout } = useAsyncAction(async () => {
+    // execute() mempertahankan key jika error/timeout, dan otomatis merotasi key saat 2xx
+    await execute(async (activeKey) => {
+      return await api.post(
+        '/api/v1/orders',
+        { items: [{ id: 'item-1', qty: 2 }] },
+        { idempotencyKey: activeKey },
+      );
+    });
+  });
 
   return (
     <div className="p-4 border rounded">
       <p className="text-xs text-gray-500 mb-2">Active Key: {key}</p>
-      <Button
+      <AppButton
         label="Bayar Sekarang"
+        loadingLabel="Memproses..."
         icon="pi pi-check"
-        loading={loading}
-        onClick={handleCheckout}
+        loading={isLoading}
+        onClick={() => void handleCheckout()}
       />
     </div>
   );
@@ -386,35 +382,31 @@ export const usersApi = {
 
 ## 🎨 UI System: PrimeUI & Tailwind CSS v4
 
-### 1. Aura Theme Preset & CSS Layer Order
+### 1. Lara Indigo Theme & Tailwind v4 CSS Layer Order
 
-Integrasi PrimeReact menggunakan preset desain modern **Aura** dari `@primeuix/themes`. Urutan cascade layer CSS diatur secara eksplisit agar utility class Tailwind v4 selalu memiliki prioritas spesifisitas tertinggi:
+Integrasi PrimeReact 10 menggunakan stylesheet tema resmi **`lara-light-indigo`** (`primereact/resources/themes/lara-light-indigo/theme.css`) yang membungkus seluruh rule komponennya di dalam `@layer primereact`. Urutan cascade layer dideklarasikan eksplisit di baris pertama `src/index.css` agar Tailwind Preflight (`@layer base`) tidak menimpa komponen PrimeReact, sementara utility Tailwind (`@layer utilities`) tetap memiliki prioritas tertinggi:
+
+```css title="src/index.css"
+@layer properties, theme, base, primereact, components, utilities;
+@import "tailwindcss";
+@import "primereact/resources/themes/lara-light-indigo/theme.css";
+@custom-variant dark (&:where(.dark, .dark *));
+```
 
 ```tsx title="src/main.tsx"
-import Aura from '@primeuix/themes/aura';
+import 'primeicons/primeicons.css';
+import './index.css';
+
 import { PrimeReactProvider } from 'primereact/api';
 
-<PrimeReactProvider
-  value={{
-    theme: {
-      preset: Aura,
-      options: {
-        darkModeSelector: '.dark',
-        cssLayer: {
-          name: 'primereact',
-          order: 'tailwind-base, primereact, tailwind-utilities',
-        },
-      },
-    },
-  }}
->
+<PrimeReactProvider value={{ ripple: true }}>
   <RouterProvider router={router} />
 </PrimeReactProvider>
 ```
 
-### 2. Dark Mode Selector
+### 2. Dark Mode & `color-scheme` Sync
 
-Tema gelap (*Dark Mode*) dikendalikan menggunakan kelas CSS `.dark` pada elemen root document (`<html>`). Warna dan komponen PrimeReact (seperti `DataTable`, `Dialog`, `InputText`) secara instan bertransisi mengikuti skema warna dark mode.
+Tema gelap (*Dark Mode*) diinisialisasi dari root (`App.tsx`) melalui hook `useDarkMode` dan dapat di-toggle dari `TopNav.tsx`. Kelas `.dark` pada `<html>` mengaktifkan `@custom-variant dark` Tailwind v4, variabel & surface dark mode PrimeReact di `@layer primereact`, listener `prefers-color-scheme`, serta `color-scheme` native browser.
 
 ---
 
@@ -447,19 +439,28 @@ export const UserTableSkeleton = () => {
 };
 ```
 
-### 2. Button Spinner Interaktif (Pengecualian Spinner Muter)
+### 2. Button Spinner Interaktif (`AppButton` + `useAsyncAction`)
 
-✅ Spinner berputar **HANYA** diizinkan di dalam elemen tombol aksi (`<Button loading={isSubmitting}>`) saat aksi pengguna sedang diproses (Submit form, Hapus item, Simpan perubahan):
+✅ Spinner berputar **HANYA** diizinkan di dalam komponen `AppButton` (`@/components`) saat aksi pengguna sedang diproses (Submit form, Hapus item, Simpan perubahan). `AppButton` otomatis menggabungkan `disabled = Boolean(disabled || loading)`, menyetel `aria-busy`, dan memblokir `onClick` selama loading. Untuk tombol non-form, padukan dengan `useAsyncAction` untuk in-flight ref lock sinkron:
 
-```tsx title="src/modules/auth/pages/LoginPage.tsx"
-import { Button } from 'primereact/button';
+```tsx title="Contoh AppButton + useAsyncAction"
+import { AppButton } from '@/components';
+import { useAsyncAction } from '@/hooks';
 
-<Button 
-  type="submit" 
-  label="Sign in" 
-  loading={isSubmitting} 
-  className="w-full bg-indigo-600 hover:bg-indigo-700 border-none mt-2" 
-/>
+export function SaveAction({ onSave }: { onSave: () => Promise<void> }) {
+  const { isLoading, execute } = useAsyncAction(onSave);
+
+  return (
+    <AppButton
+      label="Save Changes"
+      loadingLabel="Saving..."
+      icon="pi pi-check"
+      loading={isLoading}
+      className="bg-indigo-600 hover:bg-indigo-700 border-none"
+      onClick={() => void execute()}
+    />
+  );
+}
 ```
 
 ---
@@ -626,7 +627,7 @@ Hook `useForm` (`src/hooks/useForm.ts`) mengorkestrasi seluruh state form dan va
 | `setValue(field, value)` | Mengubah nilai field, menandai `dirty`, menghapus `submitError`, dan memvalidasi ulang jika error sedang aktif |
 | `handleBlur(field)` | Memicu validasi **hanya jika field sudah `dirty` atau pernah di-submit** (*Dirty + Blur then Input* UX) |
 | `setFieldError` / `setErrors` / `validateForm` | Kontrol manual error atau validasi eksplisit seluruh form (`focusFirstInvalidField`) |
-| `handleSubmit(event)` | Validasi penuh -> jika gagal arahkan fokus ke input invalid pertama; jika lolos jalankan `onSubmit` |
+| `handleSubmit(event)` | Memiliki in-flight ref lock (`isSubmittingRef`), validasi penuh -> fokus input invalid pertama jika gagal, atau jalankan `onSubmit` |
 | `reset(nextValues?)` | Mengembalikan form, status `dirty`, `touched`, dan `errors` ke kondisi awal (berguna saat menutup `Dialog`) |
 
 > **Strategi UX Modern (*Dirty + Blur then Input*)**: Pengguna tidak langsung diserbu pesan error hanya karena klik masuk dan keluar dari input kosong sebelum mengisinya. Namun, setelah user mengetik dan keluar (`blur`), atau setelah menekan tombol Submit, error akan tampil dan otomatis hilang seketika saat input diperbaiki.
@@ -657,9 +658,8 @@ Jika respons berisi error non-field (contoh: `401 Unauthorized` / `INVALID_CREDE
 ### 5. Contoh Implementasi Lengkap (`LoginPage.tsx`)
 
 ```tsx title="src/modules/auth/pages/LoginPage.tsx"
-import { Button } from 'primereact/button';
 import { InputText } from 'primereact/inputtext';
-import { FormAlertBanner, FormField, PasswordInput } from '@/components';
+import { AppButton, FormAlertBanner, FormField, PasswordInput } from '@/components';
 import { useForm, useIdempotencyKey } from '@/hooks';
 import { buildAriaDescribedBy } from '@/utils';
 import { authApi } from '../api/authApi';
@@ -714,11 +714,11 @@ export default function LoginPage() {
         />
       </FormField>
 
-      <Button
+      <AppButton
         type="submit"
-        label={form.isSubmitting ? 'Signing in...' : 'Sign in'}
+        label="Sign in"
+        loadingLabel="Signing in..."
         loading={form.isSubmitting}
-        disabled={form.isSubmitting}
         className="w-full"
       />
     </form>

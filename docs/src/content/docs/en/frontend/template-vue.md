@@ -202,38 +202,33 @@ In compliance with IETF `draft-ietf-httpapi-idempotency-key-header` and the [Ide
 - **Browser Refresh (F5) Resilience**: When configured with a `scope` (e.g. `'checkout-order'`), keys persist in `sessionStorage` with a 30-minute TTL, ensuring accidental page reloads do not trigger duplicate mutations.
 - **Timeout & Retry Safety**: If network drops or timeouts occur, the active key is retained for subsequent retry clicks. The key only rotates (`refreshKey()`) upon a successful 2xx HTTP response.
 
-```vue title="Example useIdempotencyKey in a Checkout Component"
+```vue title="Example useIdempotencyKey + useAsyncAction in a Checkout Component"
 <script setup lang="ts">
-import { ref } from 'vue';
-import Button from 'primereact/button';
-import { useIdempotencyKey } from '@/composables/useIdempotencyKey';
 import api from '@/api/client';
+import { AppButton } from '@/components';
+import { useAsyncAction, useIdempotencyKey } from '@/composables';
 
-const loading = ref(false);
 const { key, execute } = useIdempotencyKey({ scope: 'checkout-order' });
-
-const handleCheckout = async () => {
-  loading.value = true;
-  try {
-    // execute() retains key on failure/timeout, and rotates key upon 2xx success
-    await execute(async (activeKey) => {
-      return await api.post('/api/v1/orders', {
-        items: [{ id: 'item-1', qty: 2 }],
-      }, { idempotencyKey: activeKey });
-    });
-  } finally {
-    loading.value = false;
-  }
-};
+const { isLoading, execute: handleCheckout } = useAsyncAction(async () => {
+  // execute() retains key on failure/timeout, and rotates key upon 2xx success
+  await execute(async (activeKey) => {
+    return await api.post(
+      '/api/v1/orders',
+      { items: [{ id: 'item-1', qty: 2 }] },
+      { idempotencyKey: activeKey },
+    );
+  });
+});
 </script>
 
 <template>
   <div class="p-4 border rounded">
-    <p className="text-xs text-gray-500 mb-2">Active Key: {{ key }}</p>
-    <Button
+    <p class="text-xs text-gray-500 mb-2">Active Key: {{ key }}</p>
+    <AppButton
       label="Pay Now"
+      loading-label="Processing..."
       icon="pi pi-check"
-      :loading="loading"
+      :loading="isLoading"
       @click="handleCheckout"
     />
   </div>
@@ -390,23 +385,42 @@ export const usersApi = {
 
 ## 🎨 UI System: PrimeUI & Tailwind CSS v4
 
-### 1. Aura Theme Preset & CSS Layer Order
+### 1. Aura Indigo Preset & Tailwind v4 CSS Layer Order
 
-PrimeVue integrates the modern **Aura** preset from `@primeuix/themes`. Cascade layer orders are configured so that Tailwind v4 utilities retain highest precedence:
+PrimeVue 4 integrates the modern **Aura** preset from `@primeuix/themes` customized to an **Indigo** primary palette via `definePreset`. Cascade layer ordering is aligned with Tailwind CSS v4 (`properties, theme, base, primevue, components, utilities`) in both `src/main.ts` and `src/style.css` so Tailwind Preflight (`@layer base`) never resets PrimeVue components while Tailwind utilities (`@layer utilities`) retain highest precedence:
 
 ```typescript title="src/main.ts"
+import { definePreset } from '@primeuix/themes';
 import Aura from '@primeuix/themes/aura';
 import PrimeVue from 'primevue/config';
 import ToastService from 'primevue/toastservice';
 
+const appThemePreset = definePreset(Aura, {
+  semantic: {
+    primary: {
+      50: '{indigo.50}',
+      100: '{indigo.100}',
+      200: '{indigo.200}',
+      300: '{indigo.300}',
+      400: '{indigo.400}',
+      500: '{indigo.500}',
+      600: '{indigo.600}',
+      700: '{indigo.700}',
+      800: '{indigo.800}',
+      900: '{indigo.900}',
+      950: '{indigo.950}',
+    },
+  },
+});
+
 app.use(PrimeVue, {
   theme: {
-    preset: Aura,
+    preset: appThemePreset,
     options: {
       darkModeSelector: '.dark',
       cssLayer: {
         name: 'primevue',
-        order: 'tailwind-base, primevue, tailwind-utilities',
+        order: 'properties, theme, base, primevue, components, utilities',
       },
     },
   },
@@ -414,9 +428,15 @@ app.use(PrimeVue, {
 app.use(ToastService);
 ```
 
-### 2. Dark Mode Selector
+```css title="src/style.css"
+@layer properties, theme, base, primevue, components, utilities;
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+```
 
-Dark mode is driven by the `.dark` class on the root `<html>` element. PrimeVue components (such as `DataTable`, `Dialog`, and `InputText`) adapt color schemes dynamically.
+### 2. Dark Mode & `color-scheme` Sync
+
+Dark mode is initialized at the root (`App.vue`) via `useDarkMode` with a theme toggle in `TopNav.vue`. Toggling `.dark` on `<html>` coordinates Tailwind v4's `@custom-variant dark`, PrimeVue's `darkModeSelector: '.dark'`, system `prefers-color-scheme` listeners, and native browser `color-scheme`.
 
 ---
 
@@ -456,24 +476,28 @@ const dummyRows = Array.from({ length: 5 }, (_, i) => ({ id: String(i) }));
 </template>
 ```
 
-### 2. Interactive Button Spinners (Only Allowed Spinner)
+### 2. Interactive Button Spinners (`AppButton` + `useAsyncAction`)
 
-✅ Circular spinners are permitted **EXCLUSIVELY** inside `<Button :loading="isSubmitting">` while processing an interactive user mutation (Form submit, Save, Delete):
+✅ Circular spinners are permitted **EXCLUSIVELY** inside `AppButton` (`@/components`) while processing an interactive user mutation (Form submit, Save, Delete). `AppButton` automatically combines `disabled = Boolean(disabled || loading)`, sets `aria-busy`, and blocks `@click` while loading (preventing the PrimeVue 4 `mergeProps` override bug). Pair non-form action buttons with `useAsyncAction` for a synchronous in-flight lock:
 
-```vue title="src/modules/auth/pages/LoginPage.vue"
+```vue title="AppButton + useAsyncAction Example"
 <script setup lang="ts">
-import Button from 'primevue/button';
-import { ref } from 'vue';
+import { AppButton } from '@/components';
+import { useAsyncAction } from '@/composables';
 
-const isSubmitting = ref(false);
+const { isLoading, execute: handleSave } = useAsyncAction(async () => {
+  // async mutation
+});
 </script>
 
 <template>
-  <Button 
-    type="submit" 
-    label="Sign in" 
-    :loading="isSubmitting" 
-    class="w-full bg-indigo-600 hover:bg-indigo-700 border-none mt-2" 
+  <AppButton
+    label="Save Changes"
+    loading-label="Saving..."
+    icon="pi pi-check"
+    :loading="isLoading"
+    class="bg-indigo-600 hover:bg-indigo-700 border-none"
+    @click="handleSave"
   />
 </template>
 ```
@@ -635,7 +659,7 @@ The `useForm` composable (`src/composables/useForm.ts`) leverages Vue 3 `reactiv
 | `handleInput(field)` / `setValue(field, val)` | Marks field `dirty`, clears `submitError`, and re-validates live if errors are shown |
 | `handleBlur(field)` | Triggers validation **only if field is already `dirty` or form was submitted** (*Dirty + Blur then Input* UX) |
 | `setFieldError` / `setErrors` / `validateForm` | Manual error control and explicit full validation with `focusFirstInvalidField` |
-| `handleSubmit(event)` | Validates full schema -> focuses first invalid control on failure, or runs `onSubmit` on pass |
+| `handleSubmit(event)` | Guards against concurrent in-flight submits, validates full schema -> focuses first invalid control on failure, or runs `onSubmit` |
 | `reset(nextValues?)` | Resets `values`, `dirty`, `touched`, and `errors` back to initial values (ideal for closing dialogs) |
 
 > **Modern UX Timing (*Dirty + Blur then Input*)**: Users are never distracted by premature errors merely from focusing and leaving an empty control. After editing and blurring—or submitting—errors surface cleanly and disappear as soon as corrected.
@@ -667,9 +691,8 @@ Non-field errors (e.g. `401 Unauthorized` / `INVALID_CREDENTIALS`) automatically
 
 ```vue title="src/modules/auth/pages/LoginPage.vue"
 <script setup lang="ts">
-import Button from 'primevue/button';
 import InputText from 'primevue/inputtext';
-import { FormAlertBanner, FormField, PasswordInput } from '@/components';
+import { AppButton, FormAlertBanner, FormField, PasswordInput } from '@/components';
 import { useForm, useIdempotencyKey } from '@/composables';
 import { buildAriaDescribedBy } from '@/utils';
 import { authApi } from '../api/authApi';
@@ -722,11 +745,11 @@ const { values, errors, isSubmitting, submitError, handleInput, handleBlur, hand
       />
     </FormField>
 
-    <Button
+    <AppButton
       type="submit"
-      :label="isSubmitting ? 'Signing in...' : 'Sign in'"
+      label="Sign in"
+      loading-label="Signing in..."
       :loading="isSubmitting"
-      :disabled="isSubmitting"
       class="w-full"
     />
   </form>

@@ -34,6 +34,12 @@ Semua kode frontend (React dan Vue) **WAJIB** mematuhi aturan penanganan status 
 
 - ✅ Loading berputar (spinner) **HANYA DIPERBOLEHKAN** di dalam komponen **Button** saat tombol aksi tersebut sedang memproses request/mutasi:
   - Tombol Submit form, Login, Simpan Data, Update, atau Hapus.
-  - PrimeReact: `<Button label="Simpan" loading={isSubmitting} disabled={isSubmitting} />`
-  - PrimeVue: `<Button label="Simpan" :loading="isSubmitting" :disabled="isSubmitting" />`
-  - Tombol **WAJIB** memiliki atribut `disabled` saat loading aktif untuk mencegah duplikasi pengiriman data (*double submission*).
+- **WAJIB Gunakan `AppButton` (`@/components`)**:
+  - **WAJIB** menggunakan wrapper `AppButton` dari `@/components` (alih-alih `primevue/button` / `primereact/button` secara langsung) untuk tombol aksi dan tombol dengan state `loading`:
+    - Vue: `<AppButton label="Simpan" loading-label="Menyimpan..." :loading="isSubmitting" @click="handleSave" />`
+    - React: `<AppButton label="Simpan" loadingLabel="Menyimpan..." loading={isSubmitting} onClick={handleSave} />`
+  - `AppButton` secara otomatis menggabungkan `disabled = Boolean(disabled || loading)`, menyetel `aria-busy` & `aria-disabled`, serta memblokir event `@click`/`onClick` di JavaScript selama `loading` aktif.
+  - **Kenapa tidak pakai raw `<Button>` PrimeVue langsung?** Di PrimeVue 4, `mergeProps` menggabungkan `$attrs` terakhir sehingga passing `:disabled="otherCondition"` (saat `false`) menimpa `disabled` internal milik `:loading="true"` dan membuat tombol tetap bisa diklik saat spinner berputar; selain itu PrimeVue `Button` tidak memblokir `@click` pada target non-`<button>` (`as="a"` / `asChild`).
+- **WAJIB In-Flight Guard di Handler**:
+  - Jika terpaksa memakai raw `<Button>`, wajib kombinasikan `:disabled="isSubmitting || otherCondition"` (jangan pernah `:disabled="otherCondition"` saja saat `:loading` dipakai).
+  - Setiap handler asinkron **WAJIB** memiliki lock sinkron agar double-click cepat atau tekan `Enter` berulang di form tidak memicu request ganda: gunakan `useForm` (sudah memiliki in-flight guard) untuk form, atau `useAsyncAction` (`@/composables` di Vue / `@/hooks` di React) / guard `if (isLoading) return` untuk tombol aksi non-form.
