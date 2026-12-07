@@ -108,6 +108,7 @@ Both frontend templates provide schema-driven form validation powered by **Zod v
   - `template-vue`: PrimeVue 4 with the **Aura** preset (`@primeuix/themes/aura`) customized to an **Indigo** primary palette via `definePreset`.
   - `template-react`: PrimeReact 10 using the official **`lara-light-indigo`** stylesheet (`primereact/resources/themes/lara-light-indigo/theme.css`) paired with dark mode surface tokens inside `@layer primereact`.
 - **Tailwind v4 CSS Cascade Layer Order**: Explicitly declared upfront (`@layer properties, theme, base, primevue/primereact, components, utilities;`) so Tailwind Preflight (`@layer base`) never resets Prime UI component styles while Tailwind utilities (`@layer utilities`) still override defaults cleanly.
+- **PrimeUI-First Policy (`frontend-ui-components.md`)**: Always use official **PrimeVue 4** / **PrimeReact 10** components (`InputText`, `IconField`, `Checkbox`, `Select`/`Dropdown`, `DatePicker`/`Calendar`, `DataTable`, `Dialog`, `ConfirmDialog`, `Card`, `Message`, `Tag`, `Avatar`, `Skeleton`, `Tabs`, `Menu`, etc.) plus `AppButton` (`@/components`) for action buttons—do not hand-roll raw HTML + Tailwind UI primitives. Reserve Tailwind CSS v4 for layout, responsive grids, spacing, typography, and visual overrides.
 - **Dark Mode Support**: Initialized via `useDarkMode` with a `TopNav` theme toggle, root `<html>` `.dark` class, `prefers-color-scheme` change listener, and native `color-scheme` support.
 
 ---

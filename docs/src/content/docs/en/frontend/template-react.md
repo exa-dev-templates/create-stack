@@ -407,6 +407,10 @@ import { PrimeReactProvider } from 'primereact/api';
 
 Dark mode is initialized at the root (`App.tsx`) via `useDarkMode` with a theme toggle in `TopNav.tsx`. Toggling `.dark` on `<html>` coordinates Tailwind v4's `@custom-variant dark`, PrimeReact dark surface overrides inside `@layer primereact`, system `prefers-color-scheme` listeners, and native browser `color-scheme`.
 
+### 3. PrimeReact-First Component Policy
+
+Always reach for official **PrimeReact 10** components (`InputText`, `IconField` + `InputIcon`, `Checkbox`, `Dropdown`, `Calendar`, `DataTable`, `Dialog`, `ConfirmDialog`, `Card`, `Message`, `Tag`, `Avatar`, `TabView`, `Menu`, `Skeleton`, `Toast`) and `AppButton` (`@/components`) instead of hand-rolling raw HTML + Tailwind controls. Use Tailwind CSS v4 for layout, responsive grids, spacing, typography, and visual overrides.
+
 ---
 
 ## 🛡️ Loading Patterns: Skeleton Loaders vs Action Buttons

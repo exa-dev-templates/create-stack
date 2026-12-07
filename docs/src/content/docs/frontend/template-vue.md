@@ -438,6 +438,10 @@ app.use(ToastService);
 
 Tema gelap (*Dark Mode*) diinisialisasi sejak root (`App.vue`) via composable `useDarkMode` dan dilengkapi tombol toggle di `TopNav.vue`. Kelas `.dark` pada `<html>` bekerja serempak dengan `@custom-variant dark` Tailwind v4, `darkModeSelector: '.dark'` PrimeVue, listener perubahan `prefers-color-scheme`, serta `color-scheme` native browser.
 
+### 3. Kebijakan PrimeVue-First
+
+Selalu prioritaskan komponen bawaan **PrimeVue 4** (`InputText`, `IconField` + `InputIcon`, `Checkbox`, `Select`, `DatePicker`, `DataTable`, `Dialog`, `ConfirmDialog`, `Card`, `Message`, `Tag`, `Avatar`, `Tabs`, `Menu`, `Skeleton`, `Toast`) serta wrapper `AppButton` (`@/components`) alih-alih membangun kontrol UI dari raw HTML + Tailwind. Tailwind CSS v4 difokuskan untuk layout, grid responsif, spacing, tipografi, dan override visual di atas komponen PrimeVue.
+
 ---
 
 ## 🛡️ Pola Loading: Skeleton Loader vs Action Button

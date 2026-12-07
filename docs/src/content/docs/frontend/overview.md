@@ -108,6 +108,7 @@ Kedua template frontend dilengkapi engine validasi deklaratif berbasis **Zod v4*
   - `template-vue`: PrimeVue 4 dengan preset **Aura** (`@primeuix/themes/aura`) yang dikustomisasi ke palette primary **Indigo** via `definePreset`.
   - `template-react`: PrimeReact 10 dengan tema resmi **`lara-light-indigo`** (`primereact/resources/themes/lara-light-indigo/theme.css`) + token surface dark mode di `@layer primereact`.
 - **Tailwind v4 CSS Cascade Layer Order**: Urutan layer dideklarasikan eksplisit (`@layer properties, theme, base, primevue/primereact, components, utilities;`) sehingga Tailwind Preflight (`@layer base`) tidak menimpa styling Prime UI, sementara utility Tailwind (`@layer utilities`) tetap bisa meng-override komponen Prime UI.
+- **PrimeUI-First Policy (`frontend-ui-components.md`)**: Wajib memakai komponen resmi **PrimeVue 4** / **PrimeReact 10** (`InputText`, `IconField`, `Checkbox`, `Select`/`Dropdown`, `DatePicker`/`Calendar`, `DataTable`, `Dialog`, `ConfirmDialog`, `Card`, `Message`, `Tag`, `Avatar`, `Skeleton`, `Tabs`, `Menu`, dll.) serta `AppButton` (`@/components`) untuk tombol aksi — jangan membuat ulang kontrol UI dari raw HTML + Tailwind. Tailwind CSS v4 digunakan untuk layout, grid, spacing, tipografi, dan override visual.
 - **Dark Mode Support**: Terintegrasi dengan `useDarkMode`, toggle tema di `TopNav`, kelas `.dark` pada `<html>`, sinkronisasi `prefers-color-scheme`, serta `color-scheme` native browser.
 
 ---

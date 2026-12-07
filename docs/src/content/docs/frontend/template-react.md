@@ -408,6 +408,10 @@ import { PrimeReactProvider } from 'primereact/api';
 
 Tema gelap (*Dark Mode*) diinisialisasi dari root (`App.tsx`) melalui hook `useDarkMode` dan dapat di-toggle dari `TopNav.tsx`. Kelas `.dark` pada `<html>` mengaktifkan `@custom-variant dark` Tailwind v4, variabel & surface dark mode PrimeReact di `@layer primereact`, listener `prefers-color-scheme`, serta `color-scheme` native browser.
 
+### 3. Kebijakan PrimeReact-First
+
+Selalu prioritaskan komponen bawaan **PrimeReact 10** (`InputText`, `IconField` + `InputIcon`, `Checkbox`, `Dropdown`, `Calendar`, `DataTable`, `Dialog`, `ConfirmDialog`, `Card`, `Message`, `Tag`, `Avatar`, `TabView`, `Menu`, `Skeleton`, `Toast`) serta wrapper `AppButton` (`@/components`) alih-alih membangun kontrol UI dari raw HTML + Tailwind. Tailwind CSS v4 difokuskan untuk layout, grid responsif, spacing, tipografi, dan override visual di atas komponen PrimeReact.
+
 ---
 
 ## 🛡️ Pola Loading: Skeleton Loader vs Action Button

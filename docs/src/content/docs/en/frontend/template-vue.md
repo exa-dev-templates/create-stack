@@ -438,6 +438,10 @@ app.use(ToastService);
 
 Dark mode is initialized at the root (`App.vue`) via `useDarkMode` with a theme toggle in `TopNav.vue`. Toggling `.dark` on `<html>` coordinates Tailwind v4's `@custom-variant dark`, PrimeVue's `darkModeSelector: '.dark'`, system `prefers-color-scheme` listeners, and native browser `color-scheme`.
 
+### 3. PrimeVue-First Component Policy
+
+Always reach for official **PrimeVue 4** components (`InputText`, `IconField` + `InputIcon`, `Checkbox`, `Select`, `DatePicker`, `DataTable`, `Dialog`, `ConfirmDialog`, `Card`, `Message`, `Tag`, `Avatar`, `Tabs`, `Menu`, `Skeleton`, `Toast`) and `AppButton` (`@/components`) instead of hand-rolling raw HTML + Tailwind controls. Use Tailwind CSS v4 for layout, responsive grids, spacing, typography, and visual overrides.
+
 ---
 
 ## 🛡️ Loading Patterns: Skeleton Loaders vs Action Buttons

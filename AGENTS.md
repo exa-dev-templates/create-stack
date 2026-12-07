@@ -56,6 +56,10 @@ Repositori ini adalah kumpulan template arsitektur standar untuk backend (Expres
 - **PRE-SIGNED URLS & KEAMANAN**: Wajib menyediakan method presigned upload/download URLs untuk efisiensi bandwidth server, serta memvalidasi canonical path pada driver `local` untuk mencegah celah Directory Traversal (`../`).
 - **PENGUJIAN TESTCONTAINERS**: Setiap backend menyertakan suite integration test (`storage.test`) berbasis Testcontainers MinIO untuk verifikasi siklus upload/download/delete secara terisolasi.
 
+### J. Frontend UI Components — PrimeUI-First (Rules: `.agents/rules/frontend-ui-components.md`)
+- **WAJIB PRIMEVUE / PRIMEREACT**: Setiap pembuatan UI di `template-vue` dan `template-react` **WAJIB** menggunakan komponen resmi dari **PrimeVue 4** / **PrimeReact 10** (`InputText`, `Checkbox`, `Select`/`Dropdown`, `DatePicker`/`Calendar`, `DataTable`, `Dialog`, `ConfirmDialog`, `Card`, `Message`, `Tag`, `Avatar`, `Skeleton`, `Tabs`, `Menu`, dll.) serta `AppButton` (`@/components`) untuk tombol aksi.
+- ❌ **DILARANG BIKIN KOMPONEN UI SENDIRI**: Dilarang membuat ulang kontrol UI dari raw HTML + Tailwind (seperti `<input type="checkbox">`, `<select>`, modal custom, dropdown custom, tabel mentah, atau alert custom) jika komponen Prime sudah tersedia. Gunakan Tailwind CSS v4 untuk layout, grid, spacing, tipografi, dan override visual di atas komponen Prime.
+
 ---
 
 ## 2. Struktur Template & Lokasi Modul
